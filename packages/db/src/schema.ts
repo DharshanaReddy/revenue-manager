@@ -23,7 +23,10 @@ export const organization = pgTable('organization', {
   featureEnabled: boolean().notNull().default(false), paused: boolean().notNull().default(false), createdAt: now(),
 });
 /** Global identity. Access to an organization only ever comes from a membership row. */
-export const appUser = pgTable('app_user', { id: id(), email: text().notNull().unique(), name: text(), createdAt: now() });
+export const appUser = pgTable('app_user', {
+  id: id(), email: text().notNull().unique(), name: text(), emailVerified: boolean().notNull().default(false), image: text(),
+  twoFactorEnabled: boolean().notNull().default(false), createdAt: now(), updatedAt: now(),
+});
 
 export const membership = pgTable('membership', {
   id: id(), orgId: org().references(() => organization.id), userId: text().notNull().references(() => appUser.id), role: text().$type<Role>().notNull(), createdAt: now(),

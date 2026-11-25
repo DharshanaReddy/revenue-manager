@@ -9,6 +9,7 @@ import pg from 'pg';
 import * as schema from './schema.ts';
 
 export * as s from './schema.ts';
+export * as authTables from './auth-schema.ts';
 export type { Role, RecStatus } from './schema.ts';
 
 type AnyDb = PgDatabase<PgQueryResultHKT, typeof schema>;
