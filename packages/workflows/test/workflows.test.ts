@@ -1,0 +1,385 @@
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { eq } from 'drizzle-orm';
+import { MockConnector, type LeaseRow } from '@stowly/connectors';
+import { openTestDb, s, withOrg, type RootDb } from '@stowly/db';
+import * as W from '../src/index.ts';
+
+const DAY = 86_400_000;
+const START = new Date('2026-06-15T10:00:00Z'); // Monday
+const plus = (d: Date, days: number) => new Date(d.getTime() + days * DAY);
+const TEMPLATE = { jurisdiction: 'GB', subject: 'Your rent', greeting: 'Hello', closing: 'Thank you', requiredWording: 'REQUIRED WORDING' };
+
+class Mailer implements W.TenantMailer {
+  sent: { to: string; body: string; subject: string; idempotencyKey: string }[] = [];
+  fail = 0;
+  hook: (() => Promise<void>) | null = null;
+  async send(m: Mailer['sent'][number]) {
+    if (this.fail > 0) { this.fail--; throw new Error('down'); }
+    this.sent.push(m);
+    await this.hook?.();
+    return { providerId: 'p' + this.sent.length };
+  }
+}
+let db: RootDb, close: () => Promise<void>, org: string, site: string, mailer: Mailer, conn: MockConnector;
+const owner: W.Actor = { kind: 'user', userId: 'owner' };
+const run = <T>(now: Date, fn: (c: W.Ctx) => Promise<T>, actor: W.Actor = owner) => withOrg(db, org, o => fn({ o, actor, now }));
+const lease = (i: number, o: Partial<LeaseRow> = {}): LeaseRow => ({
+  siteId: 'A', leaseId: `L${i}`, unitId: `${200 + i}`, tenantId: `T${i}`, tenantName: `Secret Name ${i}`, email: `t${i}@example.test`, postalAddress: 'x', moveInDate: '2022-01-01', moveOutDate: null,
+  currentRent: 9500, billingDay: 1, status: 'active', onPromo: false, promoEndDate: null, delinquent: false, latePaymentLast6m: false, ...o,
+});
+let leases: LeaseRow[];
+const imp = (now: Date, ls = leases) => run(now, c => W.importData(c, { leases: ls, dataAsOf: now }));
+async function setup(opts: { n?: number; holdout?: number; mode?: 'approve_all' | 'auto_within_guardrails' | 'shadow'; over?: (i: number) => Partial<LeaseRow> } = {}) {
+  const n = opts.n ?? 4;
+  ({ db, close } = await openTestDb());
+  mailer = new Mailer(); conn = new MockConnector({ sites: [], types: [], units: [], leases: [], history: [] });
+  await db.insert(s.appUser).values(['owner', 'manager', 'viewer', 'stranger'].map(id => ({ id, email: `${id}@example.test` })));
+  org = await W.createOrganization(db, { name: 'Demo', currency: 'GBP', locale: 'en-GB', ownerUserId: 'owner' });
+  await db.update(s.organization).set({ featureEnabled: true });
+  await run(START, async c => {
+    await W.addMember(c, 'manager', 'manager'); await W.addMember(c, 'viewer', 'viewer');
+    site = await W.createSite(c, { externalId: 'A', name: 'Site A', address: 'x', timeZone: 'Europe/London', jurisdiction: 'GB', contact: 'call us' });
+    leases = Array.from({ length: n }, (_, i) => lease(i, opts.over?.(i)));
+    await W.importData(c, { types: [{ siteId: 'A', label: '10×10', streetRate: 12900, area: null }], units: leases.map(l => ({ siteId: 'A', unitId: l.unitId, label: `Unit ${l.unitId} (10×10)`, unitType: '10×10', status: 'occupied' as const })), leases, dataAsOf: START });
+    await W.confirmNoticePeriod(c, site, 30, true);
+    await W.saveTemplate(c, { ...TEMPLATE, kind: 'increase' }); await W.saveTemplate(c, { ...TEMPLATE, kind: 'correction', subject: 'Correction' });
+    await W.updateSettings(c, { enabled: true, holdout_pct: opts.holdout ?? 0 });
+    const mode = opts.mode ?? 'approve_all';
+    if (mode !== 'shadow') await W.changeMode(c, mode, 'ENABLE AUTO');
+  });
+}
+const recs = () => run(START, async c => (await c.o.tx.select().from(s.recommendation)).sort((a, b) => (a.explanation < b.explanation ? -1 : 1)));
+const status = async () => (await recs()).map(r => r.status);
+const start = (now = START, trigger: 'manual' | 'schedule' = 'manual') => run(now, c => W.startRun(c, trigger, { seed: 'fixed' }));
+const approveAll = async (now = START) => run(now, async c => W.approve(c, (await c.o.tx.select().from(s.recommendation).where(eq(s.recommendation.status, 'pending_approval'))).map(r => r.id)));
+/** 2026-06-16 09:30 London, after the Tuesday 09:00 send time. Noticed 16 Jun + 30 = 16 Jul, billed on the 1st = 1 Aug. */
+const SEND = new Date('2026-06-16T08:30:00Z');
+const EFFECTIVE = new Date('2026-08-01T09:00:00Z');
+async function noticed() { await start(); await approveAll(); await W.sendDueNotices(db, org, mailer, SEND); }
+const code = (p: Promise<unknown>) => p.then(() => 'OK', (e: W.WorkflowError) => e.code ?? e.message);
+const tasks = () => run(START, c => c.o.tx.select().from(s.manualTask));
+afterEach(async () => { await close?.(); close = async () => undefined; });
+
+describe('transitions', () => {
+  beforeEach(() => setup({ n: 1 }));
+  it('final states go nowhere and nothing unapproved reaches a notice', () => {
+    for (const x of ['rejected', 'expired', 'invalidated', 'cancelled', 'reverted', 'notice_failed'] as const) expect(W.TRANSITIONS[x]).toEqual([]);
+    const toNotice = Object.entries(W.TRANSITIONS).filter(([, t]) => t.includes('notice_sent')).map(([f]) => f).sort();
+    expect(toNotice).toEqual(['approved', 'awaiting_mail_confirmation', 'edited', 'held']);
+    const toApplied = Object.entries(W.TRANSITIONS).filter(([, t]) => t.includes('applied')).map(([f]) => f).sort();
+    expect(toApplied).toEqual(['apply_failed', 'awaiting_manual_apply', 'notice_sent']);
+  });
+  it('a stale copy of the row loses', async () => {
+    await start(); const [r] = await recs();
+    await run(START, c => W.reject(c, [r!.id]));
+    expect(await code(run(START, c => W.transition(c, r!, 'approved')))).toBe('CONFLICT');
+  });
+});
+
+describe('setup and roles', () => {
+  beforeEach(() => setup({ n: 2 }));
+  it('viewers and strangers cannot act', async () => {
+    await start(); const [r] = await recs();
+    for (const userId of ['viewer', 'stranger']) for (const f of [(c: W.Ctx): Promise<unknown> => W.approve(c, [r!.id]), (c: W.Ctx) => W.startRun(c, 'manual'), (c: W.Ctx) => W.pause(c), (c: W.Ctx) => W.editAmount(c, r!.id, 9900)])
+      expect(await code(run(START, f, { kind: 'user', userId }))).toBe('FORBIDDEN');
+    expect(await code(run(START, c => W.changeMode(c, 'shadow'), { kind: 'user', userId: 'manager' }))).toBe('FORBIDDEN');
+    expect(await code(run(START, c => W.approve(c, [r!.id]), { kind: 'user', userId: 'manager' }))).toBe('OK');
+  });
+  it('a member of one organization is nobody in another', async () => {
+    await start(); const [r] = await recs();
+    const other = await W.createOrganization(db, { name: 'Other', currency: 'GBP', locale: 'en-GB', ownerUserId: 'stranger' });
+    const as = (userId: string) => withOrg(db, other, o => W.approve({ o, actor: { kind: 'user', userId }, now: START }, [r!.id]));
+    expect(await code(as('owner'))).toBe('FORBIDDEN');
+    expect(['NOT_READY', 'NOT_FOUND']).toContain(await code(as('stranger')));
+    expect((await recs())[0]!.status).toBe('pending_approval');
+  });
+  it('mode changes need setup and the typed phrase', async () => {
+    expect(await code(run(START, c => W.changeMode(c, 'auto_within_guardrails', 'yes')))).toBe('INVALID');
+    expect(await code(run(START, c => W.updateSettings(c, { mode: 'auto_within_guardrails' })))).toBe('INVALID');
+    await run(START, c => W.createSite(c, { externalId: 'B', name: 'B', address: 'x', timeZone: 'UTC', jurisdiction: 'GB', contact: 'c' }));
+    expect(await code(run(START, c => W.changeMode(c, 'approve_all')))).toBe('NOT_READY');
+    expect(await code(run(START, c => W.confirmNoticePeriod(c, site, 30, false)))).toBe('INVALID');
+    expect(await code(run(START, c => W.addMember(c, 'owner', 'viewer')))).toBe('INVALID');
+  });
+  it('a failed import changes nothing', async () => {
+    expect(await code(run(START, c => W.importData(c, { leases: [lease(0, { currentRent: 1 }), lease(9)], dataAsOf: START })))).toBe('INVALID');
+    expect((await run(START, c => c.o.tx.select().from(s.lease))).map(l => l.currentRent)).toEqual([9500, 9500]);
+  });
+  it('re-import does not duplicate, and a missing lease is flagged rather than ended', async () => {
+    await imp(START); const r = await imp(plus(START, 1), [leases[0]!]);
+    expect(r.missingLeases).toHaveLength(1);
+    const ls = await run(START, c => c.o.tx.select().from(s.lease));
+    expect(ls.map(l => l.status).sort()).toEqual(['active', 'missing_from_import']);
+    expect(await code(imp(START))).toBe('INVALID'); // older than what we have
+  });
+});
+
+describe('runs', () => {
+  it('shadow mode proposes but nothing can be approved, sent or held out', async () => {
+    await setup({ mode: 'shadow', holdout: 50 }); await start();
+    expect(await status()).toEqual(['draft', 'draft', 'draft', 'draft']);
+    const ids = (await recs()).map(r => r.id);
+    expect(await code(run(START, c => W.approve(c, ids)))).toBe('NOT_READY');
+    await W.sendDueNotices(db, org, mailer, plus(START, 30));
+    expect(mailer.sent).toEqual([]);
+    expect(await run(START, c => c.o.tx.select().from(s.holdoutAssignment))).toEqual([]);
+  });
+  it('scheduled runs happen once per period; a new run replaces the old plan', async () => {
+    await setup({ n: 2 });
+    const a = await start(START, 'schedule'), b = await start(plus(START, 1), 'schedule');
+    expect(b).toEqual({ runId: a.runId, created: false });
+    await start(plus(START, 1));
+    expect((await status()).sort()).toEqual(['invalidated', 'invalidated', 'pending_approval', 'pending_approval']);
+  });
+  it('stale sites and switched-off organizations get nothing', async () => {
+    await setup({ n: 1 }); await start(plus(START, 8));
+    expect((await run(START, c => c.o.tx.select().from(s.leaseSkip)))[0]!.reason).toBe('STALE_DATA');
+    await db.update(s.organization).set({ featureEnabled: false });
+    expect(await code(start())).toBe('NOT_READY');
+  });
+  it('holds out whole tenants for 180 days, and never twice running', async () => {
+    await setup({ n: 12, holdout: 25, over: i => ({ tenantId: `T${Math.floor(i / 2)}` }) }); await start();
+    const a = await run(START, c => c.o.tx.select().from(s.holdoutAssignment));
+    const groups = new Map<string, Set<string>>(); for (const x of a) groups.set(x.tenantId, (groups.get(x.tenantId) ?? new Set()).add(x.group));
+    expect([...groups.values()].every(g => g.size === 1)).toBe(true);
+    const ctl = new Set(a.filter(x => x.group === 'control').map(x => x.tenantId));
+    expect(ctl.size).toBeGreaterThan(0);
+    expect((await recs()).some(r => ctl.has(r.tenantId))).toBe(false);
+    const later = plus(START, 100); await imp(later); await start(later);
+    expect((await run(later, c => c.o.tx.select().from(s.recommendation).where(eq(s.recommendation.status, 'pending_approval')))).some(r => ctl.has(r.tenantId))).toBe(false);
+    const after = plus(START, 182); await imp(after); await start(after);
+    const second = (await run(after, c => c.o.tx.select().from(s.holdoutAssignment))).filter(x => x.startsOn > '2026-10-01');
+    for (const t of ctl) expect(second.filter(x => x.tenantId === t).every(x => x.group === 'treatment' && !x.randomized)).toBe(true);
+    expect(second.some(x => ctl.has(x.tenantId))).toBe(true);
+  });
+  it('what-if writes nothing', async () => {
+    await setup({ n: 3 });
+    const tables = [s.run, s.recommendation, s.leaseSkip, s.auditEvent, s.revenueSettings, s.holdoutAssignment] as const;
+    const snap = () => run(START, async c => JSON.stringify(await Promise.all(tables.map(t => c.o.tx.select().from(t)))));
+    const before = await snap();
+    const r = await run(START, c => W.runWhatIf(c, { max_increase_pct: 5 }), { kind: 'user', userId: 'viewer' });
+    expect(r.forecast.grossMonthly).toBe(1200);
+    expect(await snap()).toBe(before);
+  });
+  it('explanations carry figures but no tenant details', async () => {
+    await setup({ n: 1 }); await start();
+    expect((await recs())[0]!.explanation).toBe('Unit 200 (10×10) pays £95/month; new customers pay £129 and this size is 100% full. Suggest +£9 (9.5%), capped by your 10% limit.');
+  });
+  it('auto mode approves all but high risk', async () => {
+    await setup({ n: 2, mode: 'auto_within_guardrails', over: i => ({ latePaymentLast6m: i === 1 }) });
+    await run(START, async c => {
+      await W.updateSettings(c, { max_increase_pct: 15, gap_capture_pct: 75, risk_bands_allowed: ['low', 'medium', 'high'] });
+      await W.importData(c, { history: [{ siteId: 'A', leaseId: 'L1', oldRent: 9000, newRent: 9500, effectiveDate: '2025-05-01' }], dataAsOf: START });
+    });
+    await start();
+    expect((await recs()).map(r => [r.riskBand, r.status, r.decidedBy])).toEqual([['medium', 'approved', 'system'], ['high', 'pending_approval', null]]);
+    await W.sendDueNotices(db, org, mailer, START);
+    expect(mailer.sent).toEqual([]); // the undo window still applies
+  });
+});
+
+describe('approvals', () => {
+  beforeEach(() => setup({ n: 2 }));
+  it('double approval is harmless', async () => {
+    await start(); const ids = (await recs()).map(r => r.id);
+    expect((await run(START, c => W.approve(c, ids))).changed).toHaveLength(2);
+    expect(await run(START, c => W.approve(c, ids))).toEqual({ changed: [], alreadyDone: expect.arrayContaining(ids), refused: [] });
+  });
+  it('edits obey caps and say the maximum', async () => {
+    await start(); const [r] = await recs();
+    await expect(run(START, c => W.editAmount(c, r!.id, 12000))).rejects.toThrow(/most allowed is £104\.50/);
+    expect(await code(run(START, c => W.editAmount(c, r!.id, 9500)))).toBe('INVALID');
+    expect(await run(START, c => W.editAmount(c, r!.id, 10100))).toMatchObject({ status: 'edited', proposedRent: 10100, editedFromRent: 10400, delta: 600 });
+  });
+  it('plans expire', async () => {
+    await start(); const late = plus(START, 7);
+    expect(await code(approveAll(late))).toBe('CONFLICT');
+    expect(await run(plus(START, 8), c => W.expireOld(c))).toBe(2);
+    expect(await status()).toEqual(['expired', 'expired']);
+  });
+});
+
+describe('notices', () => {
+  it('waits for the undo window, then sends with the full notice period', async () => {
+    await setup({ n: 2 }); await start(); await approveAll();
+    await W.sendDueNotices(db, org, mailer, new Date('2026-06-16T07:59:00Z'));
+    expect(mailer.sent).toHaveLength(0);
+    await W.sendDueNotices(db, org, mailer, SEND); await W.sendDueNotices(db, org, mailer, SEND);
+    expect(mailer.sent).toHaveLength(2);
+    for (const x of ['Current rent: £95', 'New rent: £104', '1 August 2026', 'REQUIRED WORDING', 'call us']) expect(mailer.sent[0]!.body).toContain(x);
+    expect((await recs()).map(r => r.effectiveDate)).toEqual(['2026-08-01', '2026-08-01']);
+  });
+  it('one notice covers all of a tenant\'s units, after every one is decided', async () => {
+    await setup({ n: 2, over: i => ({ tenantId: 'SAME', billingDay: i ? 20 : 1 }) }); await start(); const [a, b] = await recs();
+    await run(START, c => W.approve(c, [a!.id]));
+    await W.sendDueNotices(db, org, mailer, SEND); expect(mailer.sent).toHaveLength(0);
+    await run(START, c => W.approve(c, [b!.id]));
+    await W.sendDueNotices(db, org, mailer, SEND);
+    expect(mailer.sent).toHaveLength(1);
+    expect(mailer.sent[0]!.body).toMatch(/Unit 200[\s\S]*1 August 2026[\s\S]*Unit 201[\s\S]*20 July 2026/);
+  });
+  it.each<[string, Partial<LeaseRow>, string]>([['moved out', { status: 'ended', moveOutDate: '2026-06-15' }, 'INACTIVE'], ['delinquent', { delinquent: true }, 'DELINQUENT'], ['rent changed', { currentRent: 9600 }, 'RENT_CHANGED']])('revalidates: %s', async (_n, change, reason) => {
+    await setup({ n: 1 }); await start(); await approveAll();
+    await imp(SEND, [lease(0, change)]); await W.sendDueNotices(db, org, mailer, SEND);
+    expect(mailer.sent).toHaveLength(0);
+    expect((await recs())[0]).toMatchObject({ status: 'invalidated', statusReason: reason });
+  });
+  it('revalidates: cap broken by a lower street rate', async () => {
+    await setup({ n: 1 }); await start(); await approveAll();
+    await run(SEND, c => W.importData(c, { types: [{ siteId: 'A', label: '10×10', streetRate: 10000, area: null }], leases, dataAsOf: SEND }));
+    await W.sendDueNotices(db, org, mailer, SEND);
+    expect((await recs())[0]).toMatchObject({ status: 'invalidated', statusReason: 'BREAKS_CAP' });
+  });
+  it('stale or missing data waits and asks; it neither sends nor cancels', async () => {
+    await setup({ n: 1 }); await start(); await approveAll();
+    await W.sendDueNotices(db, org, mailer, new Date('2026-06-18T10:00:00Z'));
+    expect(mailer.sent).toHaveLength(0); expect(await status()).toEqual(['approved']);
+    expect((await tasks()).map(t => t.kind)).toEqual(['fresh_data']);
+  });
+  it('a retry on a later day moves the effective date instead of shortening notice', async () => {
+    await setup({ n: 1, over: () => ({ billingDay: 16 }) }); await start(); await approveAll();
+    mailer.fail = 1; await W.sendDueNotices(db, org, mailer, SEND);
+    expect(await status()).toEqual(['approved']);
+    const next = plus(SEND, 1); await imp(next); await W.sendDueNotices(db, org, mailer, next);
+    expect((await recs())[0]).toMatchObject({ status: 'notice_sent', effectiveDate: '2026-08-16' }); // 17 Jul misses the 16th
+  });
+  it('gives up after the retry limit and never applies', async () => {
+    await setup({ n: 1 }); await start(); await approveAll(); mailer.fail = 99;
+    for (let i = 0; i < 8; i++) await W.sendDueNotices(db, org, mailer, new Date(SEND.getTime() + i * 8 * 3600_000 / 2));
+    expect((await recs())[0]).toMatchObject({ status: 'notice_failed' });
+    await imp(EFFECTIVE); await W.applyDue(db, org, conn, EFFECTIVE); expect(conn.writes.size).toBe(0);
+  });
+  it('a late bounce stops the increase', async () => {
+    await setup({ n: 1 }); await noticed();
+    const [r] = await recs(); await run(plus(SEND, 5), c => W.markBounced(c, r!.noticeId!));
+    expect(await status()).toEqual(['notice_failed']);
+  });
+  it('cancelling while the email is in flight sends a correction', async () => {
+    await setup({ n: 1 }); await start(); await approveAll(); const [r] = await recs();
+    mailer.hook = async () => { mailer.hook = null; await W.revert(db, org, owner, r!.id, conn, SEND); };
+    await W.sendDueNotices(db, org, mailer, SEND); await W.sendDueNotices(db, org, mailer, SEND);
+    expect(mailer.sent.map(m => m.subject)).toEqual(['Your rent', 'Correction']);
+    expect(await status()).toEqual(['cancelled']);
+  });
+  it('mailed letters: clock starts at posting, and late posting means a new letter', async () => {
+    await setup({ n: 1, over: () => ({ email: null, billingDay: 21 }) }); await noticed();
+    expect(mailer.sent).toHaveLength(0);
+    const [r] = await recs(); expect(r).toMatchObject({ status: 'awaiting_mail_confirmation', effectiveDate: '2026-07-21' });
+    const [n] = await run(SEND, c => c.o.tx.select().from(s.notice));
+    expect((await W.noticePdf(n!)).length).toBeGreaterThan(500);
+    const late = plus(SEND, 6); await imp(late);
+    expect(await run(late, c => W.confirmMailed(c, n!.id, '2026-06-22'))).toBe('reissue');
+    await W.sendDueNotices(db, org, mailer, late);
+    const [r2] = await recs(); expect(r2!.status).toBe('awaiting_mail_confirmation');
+    expect(await run(late, c => W.confirmMailed(c, r2!.noticeId!, '2026-06-22'))).toBe('confirmed');
+    expect(await status()).toEqual(['notice_sent']);
+  });
+});
+
+describe('apply', () => {
+  it('applies on the date, once, and records history', async () => {
+    await setup({ n: 1 }); await noticed();
+    await imp(plus(EFFECTIVE, -1)); await W.applyDue(db, org, conn, plus(EFFECTIVE, -1)); expect(conn.writes.size).toBe(0);
+    await imp(EFFECTIVE);
+    expect((await W.applyDue(db, org, conn, EFFECTIVE)).applied).toBe(1); await W.applyDue(db, org, conn, EFFECTIVE);
+    expect([...conn.writes.values()]).toEqual([{ leaseId: 'L0', newRent: 10400, effectiveDate: '2026-08-01' }]);
+    expect(await run(EFFECTIVE, c => c.o.tx.select().from(s.rateHistory))).toMatchObject([{ oldRent: 9500, newRent: 10400, effectiveDate: '2026-08-01', source: 'this_product' }]);
+  });
+  it('revalidates before applying', async () => {
+    await setup({ n: 1 }); await noticed(); await imp(EFFECTIVE, [lease(0, { delinquent: true })]);
+    expect((await W.applyDue(db, org, conn, EFFECTIVE)).invalidated).toBe(1); expect(conn.writes.size).toBe(0);
+  });
+  it('stale data waits on the day and needs a new notice after it', async () => {
+    await setup({ n: 1 }); await noticed();
+    await W.applyDue(db, org, conn, EFFECTIVE); expect(await status()).toEqual(['notice_sent']);
+    await W.applyDue(db, org, conn, plus(EFFECTIVE, 1)); expect((await recs())[0]).toMatchObject({ status: 'invalidated', statusReason: 'NEW_NOTICE_REQUIRED' });
+    expect(conn.writes.size).toBe(0);
+  });
+  it('retries with backoff, then fails loudly', async () => {
+    await setup({ n: 1 }); await noticed(); await imp(EFFECTIVE); conn.failNextWrites = 99;
+    for (let i = 0; i < 8; i++) await W.applyDue(db, org, conn, new Date(EFFECTIVE.getTime() + i * 5 * 3600_000));
+    expect((await recs())[0]).toMatchObject({ status: 'apply_failed', applyAttempts: 5 });
+    const [r] = await recs(); await run(EFFECTIVE, c => W.confirmManualApply(c, r!.id)); expect(await status()).toEqual(['applied']);
+  });
+  it('read-only systems get a task and CSV; only confirmation or an import counts as applied', async () => {
+    await setup({ n: 2 }); conn = new MockConnector(conn.data, false); await noticed(); await imp(EFFECTIVE);
+    expect((await W.applyDue(db, org, conn, EFFECTIVE)).manual).toBe(2);
+    expect(await run(EFFECTIVE, c => c.o.tx.select().from(s.rateHistory))).toEqual([]);
+    const csv = await run(EFFECTIVE, c => W.manualApplyCsv(c)); expect(csv).toContain('104.00'); expect(csv).not.toContain('Secret');
+    const [a] = await recs(); await run(EFFECTIVE, c => W.confirmManualApply(c, a!.id));
+    await imp(plus(EFFECTIVE, 1), leases.map(l => ({ ...l, currentRent: 10400 })));
+    expect(await status()).toEqual(['applied', 'applied']);
+  });
+});
+
+describe('revert and stop', () => {
+  it('before the notice: cancel, nothing sent', async () => {
+    await setup({ n: 1 }); await start(); await approveAll(); const [r] = await recs();
+    expect(await W.revert(db, org, owner, r!.id, conn, START)).toBe('cancelled');
+    await W.sendDueNotices(db, org, mailer, SEND); expect(mailer.sent).toHaveLength(0);
+    expect(await W.revert(db, org, owner, r!.id, conn, START)).toBe('already');
+  });
+  it('after the notice: correction, never applied', async () => {
+    await setup({ n: 1 }); await noticed(); const [r] = await recs();
+    expect(await W.revert(db, org, owner, r!.id, conn, SEND)).toBe('reverted');
+    await W.sendDueNotices(db, org, mailer, SEND);
+    expect(mailer.sent[1]!.body).toContain('will not go ahead. Your rent is £95');
+    await imp(EFFECTIVE); await W.applyDue(db, org, conn, EFFECTIVE); expect(conn.writes.size).toBe(0);
+  });
+  it('after applying: restores through the connector', async () => {
+    await setup({ n: 1 }); await noticed(); await imp(EFFECTIVE); await W.applyDue(db, org, conn, EFFECTIVE); const [r] = await recs();
+    expect(await W.revert(db, org, owner, r!.id, conn, plus(EFFECTIVE, 1))).toBe('reverted');
+    expect(conn.writes.get(`revert:${r!.id}`)).toMatchObject({ newRent: 9500 });
+    expect((await run(START, c => c.o.tx.select().from(s.lease)))[0]!.currentRent).toBe(9500);
+  });
+  it('after a manual apply: restore counts only when confirmed', async () => {
+    await setup({ n: 1 }); conn = new MockConnector(conn.data, false); await noticed(); await imp(EFFECTIVE); await W.applyDue(db, org, conn, EFFECTIVE);
+    const [r] = await recs(); await run(EFFECTIVE, c => W.confirmManualApply(c, r!.id));
+    expect(await W.revert(db, org, owner, r!.id, conn, EFFECTIVE)).toBe('manual_restore'); expect(await status()).toEqual(['applied']);
+    await run(EFFECTIVE, c => W.confirmManualRestore(c, r!.id)); expect(await status()).toEqual(['reverted']);
+  });
+  it('a viewer cannot revert', async () => {
+    await setup({ n: 1 }); await start(); await approveAll(); const [r] = await recs();
+    expect(await code(W.revert(db, org, { kind: 'user', userId: 'viewer' }, r!.id, conn, START))).toBe('FORBIDDEN');
+  });
+  it('STOP halts unsent notices and holds noticed increases', async () => {
+    await setup({ n: 2 }); await noticed();
+    expect(await run(SEND, c => W.pause(c))).toEqual({ held: 2, noticedHeld: 2 });
+    await imp(EFFECTIVE); await W.applyDue(db, org, conn, EFFECTIVE); expect(conn.writes.size).toBe(0);
+    expect(await code(start(EFFECTIVE))).toBe('PAUSED');
+    expect((await run(plus(EFFECTIVE, 1), c => W.resume(c, 'keep'))).invalidated).toBe(2);
+  });
+  it('resume can carry on, or cancel with corrections', async () => {
+    await setup({ n: 2 }); await noticed(); await run(SEND, c => W.pause(c));
+    expect((await run(SEND, c => W.resume(c, 'keep'))).resumed).toBe(2); expect(await status()).toEqual(['notice_sent', 'notice_sent']);
+    await run(SEND, c => W.pause(c)); expect((await run(SEND, c => W.resume(c, 'cancel'))).cancelled).toBe(2);
+    await W.sendDueNotices(db, org, mailer, SEND); expect(mailer.sent.filter(m => m.subject === 'Correction')).toHaveLength(2);
+  });
+  it('STOP while a rent write is in flight asks for the rent to be restored', async () => {
+    await setup({ n: 1 }); await noticed(); await imp(EFFECTIVE);
+    const real = conn.writeTenantRent.bind(conn); conn.writeTenantRent = async a => { await real(a); await run(EFFECTIVE, c => W.pause(c)); };
+    await W.applyDue(db, org, conn, EFFECTIVE);
+    expect((await tasks()).map(t => t.kind)).toContain('restore_rent'); expect(await status()).toEqual(['held']);
+  });
+});
+
+describe('outcomes and privacy', () => {
+  it('bills daily, honoring changes and move-outs', () => {
+    expect(W.billedRent({ baseline: 9000, start: '2026-01-01', days: 90, changes: [], movedOut: null })).toBe(27000);
+    expect(W.billedRent({ baseline: 9000, start: '2026-01-01', days: 90, changes: [{ on: '2026-01-31', rent: 12000 }], movedOut: null })).toBe(33000);
+    expect(W.billedRent({ baseline: 9000, start: '2026-01-01', days: 90, changes: [], movedOut: '2026-01-31' })).toBe(9000);
+  });
+  it('records checkpoints once, skips unknown leases, and withholds a small result', async () => {
+    await setup({ n: 4, holdout: 25 }); await start(); const at = plus(START, 91); await imp(at, leases.slice(0, 3));
+    expect(await run(at, c => W.recordOutcomes(c))).toBe(9); expect(await run(at, c => W.recordOutcomes(c))).toBe(0);
+    expect((await run(at, c => W.analyze(c, 90))).status).toBe('not_enough_data'); expect(await run(at, c => W.calibrateOrg(c))).toBe(false);
+  });
+  it('audit holds no tenant details, and erasure sticks across re-imports', async () => {
+    await setup({ n: 1 }); await noticed();
+    const t = (await run(SEND, c => c.o.tx.select().from(s.tenant)))[0]!;
+    await run(SEND, c => W.eraseTenant(c, t.id)); await imp(plus(SEND, 1));
+    expect((await run(SEND, c => c.o.tx.select().from(s.tenant)))[0]).toMatchObject({ name: 'Erased tenant', email: null });
+    const audit = JSON.stringify(await run(SEND, c => c.o.tx.select().from(s.auditEvent)));
+    expect(audit).not.toMatch(/Secret|t0@example/);
+  });
+});

@@ -23,9 +23,17 @@ export function migrationStatements(): string[] {
     .flatMap(f => readFileSync(dir + f, 'utf8').split('--> statement-breakpoint'));
 }
 
+let template: Promise<Blob> | undefined;
+/** A fresh in-memory Postgres, cloned from one migrated copy. */
 export async function openTestDb(): Promise<{ db: RootDb; close: () => Promise<void> }> {
-  const client = await PGlite.create();
-  for (const q of migrationStatements()) if (q.trim()) await client.exec(q);
+  template ??= (async () => {
+    const t = await PGlite.create();
+    for (const q of migrationStatements()) if (q.trim()) await t.exec(q);
+    const dump = await t.dumpDataDir('none');
+    await t.close();
+    return dump;
+  })();
+  const client = await PGlite.create({ loadDataDir: await template });
   return { db: drizzlePglite(client, { schema, casing: 'snake_case' }) as unknown as RootDb, close: () => client.close() };
 }
 export function openPg(url: string): { db: RootDb; close: () => Promise<void> } {
