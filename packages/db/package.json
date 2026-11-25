@@ -1,0 +1,1 @@
+{"name":"@stowly/db","version":"0.0.0","private":true,"type":"module","exports":{".":"./src/index.ts"},"dependencies":{"@electric-sql/pglite":"0.6.0","drizzle-orm":"0.45.4","pg":"8.23.1"}}
