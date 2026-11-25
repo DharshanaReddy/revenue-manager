@@ -7,3 +7,4 @@ coverage/
 !.env.example
 *.tsbuildinfo
 .data/
+packages/db/.generated/
