@@ -1,0 +1,1 @@
+{"name":"@stowly/chat-ui","version":"0.0.0","private":true,"type":"module","exports":{".":"./src/index.tsx"},"peerDependencies":{"react":"^19"}}

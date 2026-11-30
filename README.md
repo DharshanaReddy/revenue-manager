@@ -2,15 +2,25 @@
 
 AI Revenue Manager for self-storage operators. See [PLAN.md](PLAN.md) for approved decisions.
 
-**Status: Phase 1, steps 1-11 (back end and chat engine). There is no web app or chat screen yet.**
+**Status: Phase 1, steps 1-13: back end, chat engine, WhatsApp and email (against fakes), and the web app.**
 
 ## Run
 
     npm install
     npm run check   # types, lint, tests
-    npm run seed    # fictional demo; in-memory unless DATABASE_URL is set
 
-Works on Node 20.19+; Node 24 recommended. Tests use PGlite (in-process Postgres), so Docker is optional for now. With Docker running, `docker compose up -d` starts Postgres.
+Works on Node 20.19+; Node 24 recommended. Tests use PGlite (in-process Postgres), so Docker is optional.
+
+### The web app, locally
+
+1. Copy `.env.example` to `.env` and set `AUTH_SECRET` (the file explains how).
+2. `npm run dev:setup` creates a fictional operator with 3 sites and a demo sign-in, and prints the email and password.
+3. `npm run dev`, then open http://localhost:3000.
+4. Every account needs two-step sign-in. For the demo, `npm run dev:code` prints the current 6-digit code (or add the printed key to an authenticator app).
+
+Without `DATABASE_URL`, data lives in `.data/` and only one process can open it, so stop `npm run dev` before running `dev:setup` again. With Docker running, `docker compose up -d` and set `DATABASE_URL` to use Postgres instead. No email or WhatsApp provider is connected: sign-up confirmation links and linking codes are printed in the server log in development.
+
+Pages: Chat (streamed replies with live progress), Approvals (summary, filters, approve, edit or skip each line, bulk actions, what-if), History, Tasks (rent changes to make by hand), Results (proven lift), Settings (mode, pause, limits, contact preferences, linking WhatsApp, sites). Email buttons open signed links at `/l/<token>`.
 
 ## Packages
 
@@ -23,7 +33,10 @@ Works on Node 20.19+; Node 24 recommended. Tests use PGlite (in-process Postgres
 | `auth` | Password sign-in with TOTP |
 | `employees` | Minimal AI-employee definitions (Revenue Manager active, others coming soon) |
 | `assistant` | Claude client, versioned prompts, number-checked explanations, redaction |
-| `conversation` | Commands, closed action schema, reference resolver, confirmations, answers, identity links |
+| `conversation` | Commands, closed action schema, reference resolver, confirmations, answers, identity links, signed links, proactive message queue |
+| `messaging` | WhatsApp and email channels against fakes, delivery with quiet hours and limits. See its README for real-provider setup |
+| `chat-ui` | ChatHeader, ActivityChip, MessageBubble, ApprovalCard, ResultChip: shared by the app and, later, the website demo |
+| `apps/web` | Next.js app: sign-in, chat, approvals, history, tasks, results, settings, signed links |
 
 ## Chat
 
@@ -49,9 +62,11 @@ Risk weights and move-out probabilities are placeholders, not research. Public h
 
 ## Not built or not verified
 
-- Worker and weekly schedule (pg-boss); apply, notice and expiry functions exist but nothing calls them on a timer.
+- Worker and weekly schedule (pg-boss): runs, notices, apply, expiry, alerts and proactive delivery all exist as functions, but nothing calls them on a timer yet. So the demo has no "new plan ready" message in the chat.
+- Real WhatsApp and email providers: only fakes. No webhook routes until a provider is chosen.
+- Onboarding screens (create a business, add sites, upload CSVs, confirm notice periods, notice wording). The demo is created by `dev:setup`.
+- Weekly report, data export and deletion screens, metrics (step 14). End-to-end browser tests and a security pass (step 15).
 - Concurrency across real connections: locks are written but PGlite has one connection.
-- Reminder at halfway to expiry, data export, metrics, dashboard, chat screen and components, WhatsApp and email adapters, proactive messages.
 - The live LLM intent accuracy has not been measured (needs an API key and your OK to spend).
-- Chat cannot reply after a pause in the middle of a request; streamed replies arrive with the web app.
+- One organization per sign-in; switching between several is not built.
 - Forecast recalibration happens once per organization; repeat calibration needs a rule.

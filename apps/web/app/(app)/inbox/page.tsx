@@ -1,0 +1,90 @@
+import { desc, eq } from 'drizzle-orm';
+import { formatMoney, type SkipReason } from '@stowly/core';
+import { s } from '@stowly/db';
+import { loadPlan } from '@stowly/conversation';
+import { loadSettings } from '@stowly/workflows';
+import { Badge, Card, Stat } from '@/components/ui.tsx';
+import { SKIP_LABELS } from '@/lib/labels.ts';
+import { asMember } from '@/lib/session.ts';
+import { InboxTable, type Row } from './inbox-table.tsx';
+import { WhatIfPanel } from './what-if.tsx';
+
+export const dynamic = 'force-dynamic';
+type Search = Promise<Record<string, string | string[] | undefined>>;
+const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? '';
+const SIZE = { small: [0, 500], medium: [500, 800], large: [800, 100_000] } as const;
+
+export default async function Inbox({ searchParams }: { searchParams: Search }) {
+  const q = await searchParams;
+  const data = await asMember(async (c, m) => {
+    const plan = await loadPlan(c, ['pending_approval', 'draft']);
+    const [run] = await c.o.tx.select().from(s.run).where(eq(s.run.status, 'completed')).orderBy(desc(s.run.createdAt)).limit(1);
+    const st = (await loadSettings(c)).org;
+    return { plan, run, st, role: m.role };
+  });
+  const { plan, run, st, role } = data;
+  const money = (n: number) => formatMoney(n, plan.currency, plan.locale);
+  const sites = [...new Set(plan.items.map(i => i.siteName))].sort(), types = [...new Set(plan.items.map(i => i.unitType))].sort();
+  const f = { site: one(q.site), type: one(q.type), risk: one(q.risk), size: one(q.size) as keyof typeof SIZE | '', sort: one(q.sort) || 'delta' };
+  const rows: Row[] = plan.items
+    .filter(i => (!f.site || i.siteName === f.site) && (!f.type || i.unitType === f.type) && (!f.risk || i.rec.riskBand === f.risk) && (!f.size || (i.rec.deltaBp >= SIZE[f.size][0] && i.rec.deltaBp < SIZE[f.size][1])))
+    .sort((a, b) => f.sort === 'unit' ? a.unitLabel.localeCompare(b.unitLabel, 'en', { numeric: true }) : f.sort === 'risk' ? b.rec.riskScore - a.rec.riskScore : b.rec.delta - a.rec.delta)
+    .map(i => ({ id: i.rec.id, unit: i.unitNo, label: i.unitLabel, site: i.siteName, type: i.unitType, current: i.rec.currentRent, proposed: i.rec.proposedRent, delta: i.rec.delta, deltaBp: i.rec.deltaBp, risk: i.rec.riskBand, explanation: i.rec.explanation, status: i.rec.status }));
+  const skips = run ? Object.entries(run.counts).filter(([k]) => k.startsWith('skip:')).map(([k, n]) => [SKIP_LABELS[k.slice(5) as SkipReason] ?? k.slice(5), n] as const).sort((a, b) => b[1] - a[1]) : [];
+  const fc = run?.forecast;
+  const canDecide = role === 'owner' || role === 'manager';
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h1 className="text-2xl font-semibold">Approvals</h1>
+        {run && <p className="text-sm text-stone-500">Plan made {new Intl.DateTimeFormat(plan.locale, { dateStyle: 'medium', timeStyle: 'short' }).format(run.createdAt)} · expires {new Intl.DateTimeFormat(plan.locale, { dateStyle: 'medium' }).format(run.expiresAt)}</p>}
+      </div>
+      {!run || !fc ? <Card><p className="text-stone-600">There&apos;s no plan yet. Once your rent roll is uploaded, a plan is made every week.</p></Card> : (
+        <>
+          <Card>
+            <div className="grid grid-cols-2 gap-4 sm:grid-cols-5">
+              <Stat label="Increases" value={String(plan.items.length)} note={run.mode === 'shadow' ? 'shadow mode' : undefined} />
+              <Stat label="Extra per month" value={`+${money(fc.extraMonthly.expected)}`} note="after expected move-outs" />
+              <Stat label="Likely range" value={`${money(fc.extraMonthly.p10)}–${money(fc.extraMonthly.p90)}`} note={fc.calibrated ? 'from your results' : 'default assumptions'} />
+              <Stat label="Expected move-outs" value={`~${fc.moveOuts.expected.toFixed(1)}`} />
+              <Stat label="Held back to measure" value={String(run.counts.controls ?? 0)} note={`${st.holdout_pct}% holdout`} />
+            </div>
+            {skips.length > 0 && (
+              <details className="mt-4 text-sm">
+                <summary className="cursor-pointer text-stone-600">{skips.reduce((a, [, n]) => a + n, 0)} tenants left out, by reason</summary>
+                <ul className="mt-2 grid gap-1 sm:grid-cols-2">{skips.map(([l, n]) => <li key={l} className="flex justify-between gap-4 rounded bg-stone-50 px-2 py-1"><span>{l}</span><span className="tabular-nums">{n}</span></li>)}</ul>
+              </details>
+            )}
+          </Card>
+
+          <form className="flex flex-wrap items-end gap-3 text-sm" role="search">
+            <Select name="site" label="Site" value={f.site} options={sites} />
+            <Select name="type" label="Unit type" value={f.type} options={types} />
+            <Select name="risk" label="Move-out risk" value={f.risk} options={['low', 'medium', 'high']} />
+            <Select name="size" label="Increase size" value={f.size} options={['small', 'medium', 'large']} labels={{ small: 'Under 5%', medium: '5–8%', large: '8% or more' }} />
+            <Select name="sort" label="Sort by" value={f.sort} options={['delta', 'unit', 'risk']} labels={{ delta: 'Biggest increase', unit: 'Unit number', risk: 'Highest risk' }} all={false} />
+            <button className="rounded-lg border border-stone-300 bg-white px-3 py-1.5 hover:bg-stone-50">Apply filters</button>
+            {(f.site || f.type || f.risk || f.size) && <a href="/inbox" className="py-1.5 text-teal-700 underline">Clear</a>}
+          </form>
+
+          <InboxTable rows={rows} total={plan.items.length} currency={plan.currency} locale={plan.locale} canDecide={canDecide && run.mode !== 'shadow'} shadow={run.mode === 'shadow'} />
+          {rows.length > 0 && <p className="text-xs text-stone-500"><Badge>low</Badge> <Badge tone="amber">medium</Badge> <Badge tone="red">high</Badge> are estimated move-out risk from payment history, tenure and the size of the increase.</p>}
+        </>
+      )}
+      <WhatIfPanel current={{ max: st.max_increase_pct, gap: st.gap_capture_pct, floor: st.occupancy_floor_pct, bands: st.risk_bands_allowed }} isOwner={role === 'owner'} />
+    </div>
+  );
+}
+
+function Select({ name, label, value, options, labels = {}, all = true }: { name: string; label: string; value: string; options: string[]; labels?: Record<string, string>; all?: boolean }) {
+  return (
+    <label className="flex flex-col gap-1">
+      <span className="text-xs text-stone-500">{label}</span>
+      <select name={name} defaultValue={value} className="rounded-lg border border-stone-300 bg-white px-2 py-1.5">
+        {all && <option value="">All</option>}
+        {options.map(o => <option key={o} value={o}>{labels[o] ?? o}</option>)}
+      </select>
+    </label>
+  );
+}

@@ -3,7 +3,8 @@
   "private": true,
   "type": "module",
   "workspaces": [
-    "packages/*"
+    "packages/*",
+    "apps/*"
   ],
   "engines": {
     "node": ">=20.19"
@@ -13,9 +14,14 @@
     "typecheck": "tsc --noEmit",
     "typecheck:browser": "tsc --noEmit -p packages/core/tsconfig.json",
     "lint": "eslint .",
-    "check": "npm run typecheck && npm run typecheck:browser && npm run lint && npm test",
+    "check": "npm run typecheck && npm run typecheck:browser && npm run typecheck:web && npm run lint && npm test",
     "seed": "tsx packages/workflows/src/seed-cli.ts",
-    "eval:intents": "tsx packages/conversation/eval/run-intents.ts"
+    "eval:intents": "tsx packages/conversation/eval/run-intents.ts",
+    "typecheck:web": "tsc --noEmit -p apps/web",
+    "dev": "npm run dev -w @stowly/web",
+    "dev:setup": "tsx apps/web/scripts/dev-setup.ts",
+    "dev:code": "tsx apps/web/scripts/dev-setup.ts code",
+    "build": "npm run build -w @stowly/web"
   },
   "devDependencies": {
     "@types/luxon": "3.7.6",

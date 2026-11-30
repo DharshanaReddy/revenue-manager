@@ -1,0 +1,66 @@
+import { and, eq } from 'drizzle-orm';
+import { exponentOf, localDate } from '@stowly/core';
+import { chat, s } from '@stowly/db';
+import { getOrg, loadSettings } from '@stowly/workflows';
+import { Badge, Card } from '@/components/ui.tsx';
+import { app } from '@/lib/server.ts';
+import { asMember } from '@/lib/session.ts';
+import { preferenceFor } from '@stowly/messaging';
+import { LimitsForm, LinkForm, ModeForm, PauseForm, PrefForm } from './forms.tsx';
+
+export const dynamic = 'force-dynamic';
+const hhmm = (m: number) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+
+export default async function SettingsPage() {
+  const { db } = await app();
+  const d = await asMember(async (c, m) => {
+    const org = await getOrg(c);
+    const st = (await loadSettings(c)).org;
+    const sites = await c.o.tx.select().from(s.site);
+    const pref = await preferenceFor(db, c.o, m.userId);
+    return { org, st, sites, pref, m };
+  });
+  const links = await db.select().from(chat.channelIdentity).where(and(eq(chat.channelIdentity.userId, d.m.userId), eq(chat.channelIdentity.memberOrgId, d.m.orgId)));
+  const isOwner = d.m.role === 'owner', canManage = isOwner || d.m.role === 'manager';
+  const exp = exponentOf(d.org.currency);
+  const money = (n: number | null) => (n === null ? '' : (n / 10 ** exp).toFixed(exp));
+  return (
+    <div className="space-y-6">
+      <h1 className="text-2xl font-semibold">Settings</h1>
+      <Card title="How I work">
+        <ModeForm mode={d.st.mode} isOwner={isOwner} />
+        <div className="mt-4 border-t border-stone-100 pt-4"><PauseForm paused={d.org.paused} canManage={canManage} /></div>
+      </Card>
+      <Card title="Limits">
+        {!isOwner && <p className="mb-3 text-sm text-stone-600">Only an owner can change these.</p>}
+        <LimitsForm st={d.st} money={{ min: money(d.st.min_increase_amount), max: money(d.st.max_increase_amount) }} isOwner={isOwner} />
+      </Card>
+      <Card title="How I contact you">
+        <PrefForm channel={d.pref.channel ?? (links.some(l => l.channel === 'whatsapp' && l.verifiedAt) ? 'whatsapp' : 'email')} timeZone={d.pref.timeZone} quietStart={hhmm(d.pref.quietStart)} quietEnd={hhmm(d.pref.quietEnd)} />
+        <div className="mt-4 border-t border-stone-100 pt-4">
+          <h3 className="text-sm font-medium">Linked for messaging</h3>
+          <ul className="mt-2 space-y-1 text-sm">
+            <li>Email: {d.m.email} <Badge tone="green">account email</Badge></li>
+            {links.map(l => <li key={l.id}>{l.channel === 'whatsapp' ? 'WhatsApp' : 'Email'}: {l.address} {l.verifiedAt ? <Badge tone="green">linked</Badge> : <Badge tone="amber">waiting for code</Badge>}</li>)}
+          </ul>
+          {canManage && <LinkForm />}
+        </div>
+      </Card>
+      <Card title="Sites">
+        <div id="sites" className="overflow-x-auto"><table className="w-full text-sm">
+          <thead className="text-left text-xs text-stone-500"><tr><th className="py-1.5">Site</th><th>Notice period</th><th>Data as of</th></tr></thead>
+          <tbody>{d.sites.map(x => {
+            const stale = !x.dataAsOf || Date.now() - x.dataAsOf.getTime() > d.st.stale_after_days * 86_400_000;
+            return (
+              <tr key={x.id} className="border-t border-stone-100">
+                <td className="py-1.5 font-medium">{x.name}</td>
+                <td>{x.noticeConfirmedAt ? `${x.noticeDays} days${x.requiresMail ? ', by post' : ''}` : <Badge tone="amber">not confirmed</Badge>}</td>
+                <td>{x.dataAsOf ? localDate(x.dataAsOf, x.timeZone) : 'never'} {stale && <Badge tone="red">out of date</Badge>}</td>
+              </tr>
+            );
+          })}</tbody>
+        </table></div>
+      </Card>
+    </div>
+  );
+}
