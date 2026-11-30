@@ -26,9 +26,14 @@ export function toPlainText(parts: Part[]): string {
 /** Records a chip only after the real tool call has finished, with its real scope. */
 export class Activity {
   readonly parts: Part[] = [];
+  /** `onStart` and `onDone` let the in-app chat show each check live, as it happens. */
+  constructor(private readonly live?: { onStart?: (label: string) => void; onDone?: (p: Part) => void }) {}
   async run<T>(label: string, fn: () => Promise<T>, scope: (r: T) => string): Promise<T> {
+    this.live?.onStart?.(label);
     const r = await fn();
-    this.parts.push({ type: 'activity', label, scope: scope(r), status: 'done' });
+    const p: Part = { type: 'activity', label, scope: scope(r), status: 'done' };
+    this.parts.push(p);
+    this.live?.onDone?.(p);
     return r;
   }
 }

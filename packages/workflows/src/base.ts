@@ -12,6 +12,8 @@ export class WorkflowError extends Error {
   readonly data?: unknown;
   constructor(code: WorkflowErrorCode, message: string, data?: unknown) { super(message); this.code = code; this.data = data; }
 }
+/** Checks by name, not class: bundlers can load two copies of this module, and instanceof fails across copies. */
+export const isWorkflowError = (e: unknown): e is WorkflowError => e instanceof Error && e.name === 'WorkflowError' && 'code' in e;
 
 const RANK: Record<Role, number> = { viewer: 0, manager: 1, owner: 2 };
 /** Role comes from the database inside the organization's transaction, never from the caller. */

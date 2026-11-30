@@ -1,9 +1,9 @@
 import { and, desc, eq, gt, inArray, isNull } from 'drizzle-orm';
 import { checkEdit } from '@stowly/core';
 import { chat, s, withOrg, type OrgDb, type RootDb } from '@stowly/db';
-import { loadPrompt, LlmUnavailable, redact, type Llm } from '@stowly/assistant';
+import { isLlmUnavailable, loadPrompt, redact, type Llm } from '@stowly/assistant';
 import type { StorageConnector } from '@stowly/connectors';
-import { approve, editAmount, getOrg, loadSettings, pause, reject, requireRole, resume, revert, runWhatIf, startRun, updateSettings, WorkflowError, type Ctx } from '@stowly/workflows';
+import { approve, editAmount, getOrg, isWorkflowError, loadSettings, pause, reject, requireRole, resume, revert, runWhatIf, startRun, updateSettings, WorkflowError, type Ctx } from '@stowly/workflows';
 import { BUTTON, IntentEnvelope, parseCommand, type Action } from './actions.ts';
 import { Activity, toPlainText, type Part } from './parts.ts';
 import { answer } from './questions.ts';
@@ -13,7 +13,7 @@ export const CONFIRM_TTL_MS = 30 * 60_000;
 /** 'session': an identity the caller already verified (signed-in session, signed link, or signed reply address plus matching sender). */
 export type Sender = { kind: 'session'; userId: string; orgId: string } | { kind: 'address'; channel: 'whatsapp' | 'email'; address: string };
 export interface Inbound { channel: chat.Channel; sender: Sender; text: string; providerMessageId?: string }
-export interface Deps { db: RootDb; llm: Llm; connector: StorageConnector; now: () => Date; log?: (event: string, data: Record<string, unknown>) => void }
+export interface Deps { db: RootDb; llm: Llm; connector: StorageConnector; now: () => Date; log?: (event: string, data: Record<string, unknown>) => void; live?: ConstructorParameters<typeof Activity>[0] }
 export interface Outcome { status: 'ok' | 'duplicate' | 'refused'; parts: Part[]; text: string; orgId?: string; userId?: string; action?: Action['type']; usedLlm?: boolean }
 
 /** What a confirmed action will do, with exact record IDs fixed at the time the summary was shown. */
@@ -72,7 +72,7 @@ export async function handleMessage(d: Deps, m: Inbound): Promise<Outcome> {
       action = (await d.llm.json({ system: p.text, user: `Owner message:\n${safe}\n\nContext: ${member.context}`, schema: IntentEnvelope })).action;
       usedLlm = true;
     } catch (e) {
-      if (!(e instanceof LlmUnavailable)) throw e;
+      if (!isLlmUnavailable(e)) throw e;
       d.log?.('llm.fallback', { where: 'intent', reason: e.message });
       action = { type: 'unknown' };
     }
@@ -92,7 +92,7 @@ export async function handleMessage(d: Deps, m: Inbound): Promise<Outcome> {
 interface Decision { parts: Part[]; after?: () => Promise<Part[]> }
 const say = (...p: Part[]): Decision => ({ parts: p });
 function friendly(e: unknown): string {
-  if (!(e instanceof WorkflowError)) throw e;
+  if (!isWorkflowError(e)) throw e;
   if (e.code === 'FORBIDDEN') return 'Only an owner or manager can do that. I can still answer questions.';
   if (e.code === 'PAUSED') return "I'm paused, so nothing will change. Reply RESUME when you want me to carry on.";
   if (e.code === 'NOT_READY' && /Shadow/.test(e.message)) return "I'm in shadow mode, so nothing is sent to tenants and nothing can be approved yet. You can switch modes in Settings.";
@@ -113,7 +113,7 @@ async function ask(c: Ctx, exec: Exec, summary: string, runId: string | null, li
 const userOf = (c: Ctx) => (c.actor.kind === 'user' ? c.actor.userId : 'system');
 
 async function decide(c: Ctx, a: Action, d: Deps): Promise<Decision> {
-  const act = new Activity();
+  const act = new Activity(d.live);
   const withChips = (p: Part[]): Decision => ({ parts: [...act.parts, ...p] });
   switch (a.type) {
     case 'pause': {

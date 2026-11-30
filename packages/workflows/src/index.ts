@@ -6,3 +6,4 @@ export * from './notices.ts';
 export * from './apply.ts';
 export * from './revert.ts';
 export * from './outcomes.ts';
+export * from './demo.ts';

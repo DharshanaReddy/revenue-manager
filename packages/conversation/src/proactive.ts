@@ -35,14 +35,15 @@ export async function planMessage(c: Ctx, runId: string): Promise<Draft | null> 
   const tenants = new Set(recs.map(r => r.tenantId)).size, sites = new Set(recs.map(r => r.siteId)).size, held = run.counts.controls ?? 0;
   const shadow = run.mode === 'shadow';
   if (!recs.length) return null;
-  const head = `I've found ${plural(tenants, 'tenant')} paying below market across ${plural(sites, 'site')}. Raising them within your ${cap}% limit adds about ${m(f.extraMonthly.expected)}/month (likely range ${m(f.extraMonthly.p10)}–${m(f.extraMonthly.p90)}), with ~${f.moveOuts.expected} expected move-out${f.moveOuts.expected === 1 ? '' : 's'}.`;
+  const mo = f.moveOuts.expected.toFixed(1);
+  const head = `I've found ${plural(tenants, 'tenant')} paying below market across ${plural(sites, 'site')}. Raising them within your ${cap}% limit adds about ${m(f.extraMonthly.expected)}/month (likely range ${m(f.extraMonthly.p10)}–${m(f.extraMonthly.p90)}), with ~${mo} expected move-outs.`;
   const parts: Part[] = [
     ...(shadow ? [{ type: 'label' as const, text: 'Shadow mode – nothing sent to tenants' }] : []),
     { type: 'text', text: shadow ? `${head} This is what I would do; nothing will be sent while you're in shadow mode.` : `${head} Want the details, or approve all?` },
-    { type: 'card', title: `${plural(recs.length, 'increase')}, ${shadow ? 'for review only' : 'ready when you are'}`, lines: [`+${m(f.extraMonthly.expected)}/month expected`, `~${plural(f.moveOuts.expected, 'likely move-out')}`, ...(held ? [`${held} held back to measure results`] : [])], buttons: shadow ? [{ label: 'Review', payload: BUTTON.review }] : planButtons, state: 'open' },
+    { type: 'card', title: `${plural(recs.length, 'increase')}, ${shadow ? 'for review only' : 'ready when you are'}`, lines: [`+${m(f.extraMonthly.expected)}/month expected`, `~${mo} likely move-outs`, ...(held ? [`${held} held back to measure results`] : [])], buttons: shadow ? [{ label: 'Review', payload: BUTTON.review }] : planButtons, state: 'open' },
     { type: 'link', label: 'Open the plan', path: '/inbox' },
   ];
-  return { kind: 'plan_ready', key: `plan:${runId}`, refId: runId, parts, templateParams: [String(tenants), String(sites), m(f.extraMonthly.expected), m(f.extraMonthly.p10), m(f.extraMonthly.p90), String(f.moveOuts.expected)] };
+  return { kind: 'plan_ready', key: `plan:${runId}`, refId: runId, parts, templateParams: [String(tenants), String(sites), m(f.extraMonthly.expected), m(f.extraMonthly.p10), m(f.extraMonthly.p90), mo] };
 }
 
 export async function queuePlanReady(c: Ctx, runId: string): Promise<number> {
@@ -95,7 +96,7 @@ export async function scanAlerts(c: Ctx): Promise<number> {
     if (site.dataAsOf && c.now.getTime() - site.dataAsOf.getTime() <= limit) continue;
     const since = site.dataAsOf ? localDate(site.dataAsOf, site.timeZone) : 'never';
     n += await queueForApprovers(c, { kind: 'alert', key: `alert:stale:${site.id}:${since}`, refId: site.id, templateParams: [`${site.name}: data is out of date`],
-      parts: [{ type: 'text', text: site.dataAsOf ? `${site.name}'s data was last updated on ${since}. I won't send notices or change rents there until it's refreshed.` : `I don't have any data for ${site.name} yet, so I can't price it.` }, { type: 'link', label: 'Upload new data', path: '/imports' }] });
+      parts: [{ type: 'text', text: site.dataAsOf ? `${site.name}'s data was last updated on ${since}. I won't send notices or change rents there until it's refreshed.` : `I don't have any data for ${site.name} yet, so I can't price it.` }, { type: 'link', label: 'See your sites', path: '/settings#sites' }] });
   }
   // Recent invalidations only, found through the audit log, so old history never turns into new alerts.
   const recent = await c.o.tx.select({ id: s.auditEvent.entityId }).from(s.auditEvent).where(and(eq(s.auditEvent.action, 'recommendation.invalidated'), gte(s.auditEvent.at, new Date(c.now.getTime() - 7 * 86_400_000))));

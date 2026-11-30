@@ -1,4 +1,4 @@
-import { loadPrompt, LlmUnavailable, type Llm } from './llm.ts';
+import { isLlmUnavailable, loadPrompt, type Llm } from './llm.ts';
 
 /** Facts are already formatted by code. No tenant names or contact details ever appear here. */
 export interface ExplainFacts { unitLabel: string; currentRent: string; streetRate: string; increase: string; increasePct: string; occupancyPct: string; reasons: string[] }
@@ -24,7 +24,7 @@ export async function explainWithLlm(llm: Llm, facts: ExplainFacts, template: st
     if (!text || text.length > MAX_LEN || text.includes('\n\n') || !onlyKnownNumbers(text, input + ' ' + facts.unitLabel)) return { text: template, source: 'template', promptVersion: null };
     return { text, source: 'llm', promptVersion: p.version };
   } catch (e) {
-    if (e instanceof LlmUnavailable) return { text: template, source: 'template', promptVersion: null };
+    if (isLlmUnavailable(e)) return { text: template, source: 'template', promptVersion: null };
     throw e;
   }
 }

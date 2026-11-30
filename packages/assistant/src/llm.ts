@@ -1,17 +1,26 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import Anthropic from '@anthropic-ai/sdk';
 import { z } from 'zod';
 
 /** Versioned prompt files. The version is stored with every LLM-written output. */
+/** Next to this file normally; found from the working directory when a bundler has moved the code. */
+function promptsDir(): string {
+  try { const p = join(dirname(fileURLToPath(import.meta.url)), '..', 'prompts'); if (existsSync(p)) return p; } catch { /* bundled */ }
+  for (let d = process.cwd(), i = 0; i < 8; i++, d = dirname(d)) { const p = join(d, 'packages/assistant/prompts'); if (existsSync(p)) return p; }
+  throw new Error('Cannot find the prompt files');
+}
 export function loadPrompt(name: string): { version: string; text: string } {
-  const text = readFileSync(fileURLToPath(new URL(`../prompts/${name}.md`, import.meta.url)), 'utf8');
+  const text = readFileSync(join(promptsDir(), `${name}.md`), 'utf8');
   const version = /^version: (.+)$/m.exec(text)?.[1]?.trim();
   if (!version) throw new Error(`Prompt ${name} has no version line`);
   return { version, text: text.replace(/^---[\s\S]*?---\n/, '') };
 }
 
 export class LlmUnavailable extends Error { override name = 'LlmUnavailable'; }
+/** Checks by name, not class: bundlers (Next.js) can load two copies of this module, and instanceof fails across copies. */
+export const isLlmUnavailable = (e: unknown): e is LlmUnavailable => e instanceof Error && e.name === 'LlmUnavailable';
 
 /** Anything that can turn text into either free text or schema-checked JSON. Tests use a fake. */
 export interface Llm {
