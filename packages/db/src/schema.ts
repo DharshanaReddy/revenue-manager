@@ -90,7 +90,7 @@ export const run = pgTable('run', {
 export const recommendation = pgTable('rate_recommendation', {
   id: id(), orgId: org(), runId: text().notNull(), leaseId: text().notNull(), unitId: text().notNull(), siteId: text().notNull(), tenantId: text().notNull(),
   currentRent: money().notNull(), streetRateAtCalc: money().notNull(), proposedRent: money().notNull(), delta: money().notNull(), deltaBp: integer().notNull(),
-  reasonCodes: jsonb().$type<ReasonCode[]>().notNull(), explanation: text().notNull(), riskScore: integer().notNull(), riskBand: text().$type<RiskBand>().notNull(),
+  reasonCodes: jsonb().$type<ReasonCode[]>().notNull(), explanation: text().notNull(), explanationSource: text().$type<'template' | 'llm'>().notNull().default('template'), explanationPrompt: text(), riskScore: integer().notNull(), riskBand: text().$type<RiskBand>().notNull(),
   paymentHistoryUnknown: boolean().notNull(), expectedMoveOutProb: doublePrecision().notNull(), expectedNet12m: money().notNull(),
   engineVersion: text().notNull(), forecastVersion: text().notNull(),
   status: text().$type<RecStatus>().notNull(), statusReason: text(), heldFrom: text().$type<RecStatus>(),
