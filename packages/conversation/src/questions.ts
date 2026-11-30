@@ -1,0 +1,72 @@
+import { desc, gte, inArray } from 'drizzle-orm';
+import { s } from '@stowly/db';
+import { analyze, loadSettings, requireRole, runWhatIf, type Ctx } from '@stowly/workflows';
+import type { Action } from './actions.ts';
+import { Activity, type Part } from './parts.ts';
+import { loadPlan, plural, resolve, sumDelta } from './plan.ts';
+
+type Ask = Extract<Action, { type: 'ask_question' }>;
+const ESTIMATE = 'Estimate based on default assumptions until your own results are in.';
+const REASON_TEXT: Record<string, string> = {
+  INACTIVE: 'the lease ended', DELINQUENT: 'the tenant is behind on payments', RENT_CHANGED: 'the rent changed', BREAKS_CAP: 'it would now break a limit',
+  REPLACED_BY_NEW_PLAN: 'a newer plan replaced it', NEW_NOTICE_REQUIRED: 'its date passed while paused, so it needs a new notice', BOUNCED: 'the notice email bounced',
+};
+
+/** Read-only answers. Every figure comes from code; the LLM only chose the topic. */
+export async function answer(c: Ctx, q: Ask, act: Activity): Promise<Part[]> {
+  await requireRole(c, 'viewer');
+  switch (q.topic) {
+    case 'plan_summary': case 'skips': {
+      const plan = await act.run('Checking the latest plan', () => loadPlan(c), p => plural(p.items.length, 'increase'));
+      const [run] = await c.o.tx.select().from(s.run).orderBy(desc(s.run.createdAt)).limit(1);
+      if (!run) return [{ type: 'text', text: "There's no plan yet. Upload your rent roll and I'll make one." }];
+      if (q.topic === 'skips') {
+        const skips = Object.entries(run.counts).filter(([k]) => k.startsWith('skip:')).sort((a, b) => b[1] - a[1]).slice(0, 4);
+        return [{ type: 'text', text: `In the latest plan I left out: ${skips.map(([k, n]) => `${n} ${k.slice(5).toLowerCase().replace(/_/g, ' ')}`).join(', ')}.` }, { type: 'link', label: 'All reasons', path: '/inbox' }];
+      }
+      const f = run.forecast;
+      return [{ type: 'text', text: `${plural(plan.items.length, 'increase')} ${run.mode === 'shadow' ? 'in the shadow plan' : 'waiting for you'}, about ${plan.money(f.extraMonthly.expected)}/month after expected move-outs (likely ${plan.money(f.extraMonthly.p10)}-${plan.money(f.extraMonthly.p90)}).` },
+        { type: 'label', text: ESTIMATE }, { type: 'link', label: 'Review', path: '/inbox' }];
+    }
+    case 'why_unit': {
+      const plan = await act.run('Looking up the unit', () => loadPlan(c, ['pending_approval', 'draft', 'approved', 'edited', 'notice_sent', 'applied', 'invalidated', 'rejected']), p => plural(p.items.length, 'recommendation'));
+      const r = resolve(plan, q.refs.slice(0, 1));
+      if (!r.ok) return [{ type: 'text', text: r.question }];
+      const it = r.items.sort((a, b) => (b.rec.id > a.rec.id ? 1 : -1))[0]!;
+      const why = it.rec.statusReason && REASON_TEXT[it.rec.statusReason] ? ` It's ${it.rec.status.replace('_', ' ')} because ${REASON_TEXT[it.rec.statusReason]}.` : '';
+      return [{ type: 'text', text: it.rec.explanation + why }];
+    }
+    case 'earned': {
+      const since = q.period === 'last_month' ? new Date(c.now.getTime() - 30 * 86_400_000) : q.period === 'all_time' || !q.period ? new Date(0) : new Date(c.now.getTime() - 91 * 86_400_000);
+      const plan = await act.run('Adding up applied increases', () => loadPlan(c, ['applied']), p => plural(p.items.length, 'applied increase'));
+      const applied = plan.items.filter(i => i.rec.appliedAt && i.rec.appliedAt >= since);
+      const lost = await c.o.tx.select().from(s.recommendation).where(inArray(s.recommendation.status, ['reverted']));
+      const label = q.period === 'last_month' ? 'in the last 30 days' : q.period === 'all_time' || !q.period ? 'so far' : 'in the last 3 months';
+      if (!applied.length) return [{ type: 'text', text: `No increases have been applied ${label}.` }];
+      return [{ type: 'text', text: `${plural(applied.length, 'increase')} applied ${label}, adding ${plan.money(sumDelta(applied))}/month in rent before any move-outs.${lost.length ? ` ${plural(lost.length, 'was', 'were')} reverted.` : ''} For what they earned after move-outs, ask for the proven lift.` }];
+    }
+    case 'proven_lift': {
+      const a = await act.run('Comparing raised tenants with the held-back group', () => analyze(c, 90), x => `${x.treated + x.control} tenants`);
+      const plan = await loadPlan(c, []);
+      if (a.status === 'not_enough_data') return [{ type: 'text', text: `Not enough data yet: ${a.treated} raised and ${a.control} held-back tenants have reached 90 days. I'll tell you when there's a result.` }];
+      const [lo, hi] = a.totalCi90!;
+      const head = a.status === 'inconclusive' ? `No clear result yet: the difference could be anywhere from ${plan.money(lo)} to ${plan.money(hi)} a month.` : `Increases earned an estimated ${plan.money(a.totalLiftMonthly!)}/month more than not raising, after move-outs (90% CI ${plan.money(lo)}-${plan.money(hi)}).`;
+      return [{ type: 'text', text: head }, { type: 'link', label: 'How we measure this', path: '/results' }];
+    }
+    case 'what_if_cap': {
+      if (!q.pct) return [{ type: 'text', text: 'What cap should I try? For example, "what if I cap at 7%".' }];
+      const st = (await loadSettings(c)).org;
+      const now = await act.run('Pricing your current plan', () => runWhatIf(c, {}), r => plural(r.proposals.length, 'tenant'));
+      const alt = await act.run(`Re-pricing with a ${q.pct}% cap`, () => runWhatIf(c, { max_increase_pct: q.pct! }), r => plural(r.proposals.length, 'tenant'));
+      const plan = await loadPlan(c, []);
+      const d = alt.forecast.extraMonthly.expected - now.forecast.extraMonthly.expected;
+      return [{ type: 'text', text: `With a ${q.pct}% cap: ${plural(alt.forecast.count, 'increase')}, about ${plan.money(alt.forecast.extraMonthly.expected)}/month after expected move-outs (~${alt.forecast.moveOuts.expected.toFixed(1)} move-outs). Your ${st.max_increase_pct}% cap gives ${plan.money(now.forecast.extraMonthly.expected)}, so that's ${d >= 0 ? '+' : '-'}${plan.money(Math.abs(d))}/month.` },
+        { type: 'label', text: ESTIMATE }, { type: 'followup', text: `Reply "cap at ${q.pct}%" to make a new plan with it.` }];
+    }
+    case 'settings': {
+      const st = (await loadSettings(c)).org;
+      return [{ type: 'text', text: `Goal: ${st.goal.replace('_', ' ')}. Cap ${st.max_increase_pct}% per increase, no increases on sizes under ${st.occupancy_floor_pct}% full, ${st.holdout_pct}% held back to measure results. Mode: ${st.mode === 'shadow' ? 'shadow (nothing sent to tenants)' : st.mode === 'approve_all' ? 'you approve everything' : 'automatic within limits'}.` }, { type: 'link', label: 'Settings', path: '/settings' }];
+    }
+  }
+}
+export const recentApplied = (c: Ctx, since: Date) => c.o.tx.select().from(s.recommendation).where(gte(s.recommendation.appliedAt, since));

@@ -14,7 +14,8 @@
     "typecheck:browser": "tsc --noEmit -p packages/core/tsconfig.json",
     "lint": "eslint .",
     "check": "npm run typecheck && npm run typecheck:browser && npm run lint && npm test",
-    "seed": "tsx packages/workflows/src/seed-cli.ts"
+    "seed": "tsx packages/workflows/src/seed-cli.ts",
+    "eval:intents": "tsx packages/conversation/eval/run-intents.ts"
   },
   "devDependencies": {
     "@types/luxon": "3.7.6",
