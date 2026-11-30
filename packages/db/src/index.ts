@@ -79,3 +79,12 @@ export async function lockOrg(o: OrgDb, purpose: string): Promise<void> {
 export async function audit(o: OrgDb, e: { actor: string; action: string; entity: string; entityId: string; before?: unknown; after?: unknown; at?: Date }): Promise<void> {
   await o.tx.insert(schema.auditEvent).values({ orgId: o.orgId, ...e });
 }
+
+/** The worker's only cross-organization read: the list of organization IDs. Each one is then processed with withOrg. */
+export async function listOrgIds(db: RootDb): Promise<string[]> {
+  return db.transaction(async tx => {
+    await tx.execute(sql`set local role stowly_worker`);
+    const r = await tx.execute(sql`select id from organization order by id`) as unknown as { rows: { id: string }[] };
+    return r.rows.map(x => x.id);
+  });
+}

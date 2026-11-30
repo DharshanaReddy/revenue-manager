@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { eq, sql } from 'drizzle-orm';
-import { audit, openTestDb, s, withOrg, type RootDb } from '../src/index.ts';
+import { audit, chat, listOrgIds, openTestDb, s, withOrg, type RootDb } from '../src/index.ts';
 
 let db: RootDb, close: () => Promise<void>;
 const site = (orgId: string, id: string) => ({ id, orgId, externalId: id, name: id, address: 'x', timeZone: 'UTC', jurisdiction: 'XX', contact: 'c' });
@@ -47,4 +47,13 @@ describe('organization isolation', () => {
     await failsWith(withOrg(db, 'a', o => o.tx.delete(s.auditEvent)), /permission denied/);
   });
   it('the app role cannot read global users', async () => failsWith(withOrg(db, 'a', o => o.tx.select().from(s.appUser)), /permission denied/));
+  it('the worker role lists organization IDs and nothing more', async () => {
+    expect(await listOrgIds(db)).toEqual(['a', 'b']);
+    await failsWith(db.transaction(async tx => { await tx.execute(sql`set local role stowly_worker`); await tx.execute(sql`select name from organization`); }), /permission denied/);
+    await failsWith(db.transaction(async tx => { await tx.execute(sql`set local role stowly_worker`); await tx.execute(sql`select * from site`); }), /permission denied/);
+  });
+  it('the app role cannot read signed links or channel identities', async () => {
+    await failsWith(withOrg(db, 'a', o => o.tx.select().from(chat.signedLink)), /permission denied/);
+    await failsWith(withOrg(db, 'a', o => o.tx.select().from(chat.channelIdentity)), /permission denied/);
+  });
 });

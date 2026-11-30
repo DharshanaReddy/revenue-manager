@@ -10,6 +10,7 @@ import { answer } from './questions.ts';
 import { editTarget, loadPlan, plural, resolve, sumDelta, type Item } from './plan.ts';
 
 export const CONFIRM_TTL_MS = 30 * 60_000;
+/** 'session': an identity the caller already verified (signed-in session, signed link, or signed reply address plus matching sender). */
 export type Sender = { kind: 'session'; userId: string; orgId: string } | { kind: 'address'; channel: 'whatsapp' | 'email'; address: string };
 export interface Inbound { channel: chat.Channel; sender: Sender; text: string; providerMessageId?: string }
 export interface Deps { db: RootDb; llm: Llm; connector: StorageConnector; now: () => Date; log?: (event: string, data: Record<string, unknown>) => void }

@@ -5,3 +5,5 @@ export * from './questions.ts';
 export * from './pipeline.ts';
 export * from './identity.ts';
 export * from './explanations.ts';
+export * from './links.ts';
+export * from './proactive.ts';
