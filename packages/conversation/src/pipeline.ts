@@ -71,6 +71,7 @@ export async function handleMessage(d: Deps, m: Inbound): Promise<Outcome> {
       const safe = redact(m.text.slice(0, 2000), { names: member.tenants.map(t => t.name), emails: member.tenants.flatMap(t => (t.email ? [t.email] : [])) });
       action = (await d.llm.json({ system: p.text, user: `Owner message:\n${safe}\n\nContext: ${member.context}`, schema: IntentEnvelope })).action;
       usedLlm = true;
+      d.log?.('llm.ok', { where: 'intent' });
     } catch (e) {
       if (!isLlmUnavailable(e)) throw e;
       d.log?.('llm.fallback', { where: 'intent', reason: e.message });

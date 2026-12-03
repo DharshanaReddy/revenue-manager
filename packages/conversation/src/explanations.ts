@@ -11,7 +11,7 @@ const REASONS: Record<string, string> = {
  * Rewrites template explanations with the LLM after a run, outside any transaction.
  * Inputs are unit labels and formatted figures only. Failures keep the template.
  */
-export async function enrichExplanations(db: RootDb, orgId: string, runId: string, llm: Llm, limit = 500): Promise<{ llm: number; template: number }> {
+export async function enrichExplanations(db: RootDb, orgId: string, runId: string, llm: Llm, limit = 500, log?: (event: string, data: Record<string, unknown>) => void): Promise<{ llm: number; template: number }> {
   const items = await withOrg(db, orgId, async o => {
     const [org] = await o.tx.select().from(s.organization);
     const rows = await o.tx.select({ r: s.recommendation, u: s.unit }).from(s.recommendation).innerJoin(s.unit, eq(s.unit.id, s.recommendation.unitId))
@@ -35,7 +35,8 @@ export async function enrichExplanations(db: RootDb, orgId: string, runId: strin
       await withOrg(db, orgId, o => o.tx.update(s.recommendation).set({ explanation: e.text, explanationSource: 'llm', explanationPrompt: e.promptVersion })
         .where(and(eq(s.recommendation.id, it.id), eq(s.recommendation.explanationSource, 'template'))));
       out.llm++;
-    } else out.template++;
+      log?.('llm.ok', { where: 'explain' });
+    } else { out.template++; log?.('llm.fallback', { where: 'explain', reason: 'template_kept' }); }
   }
   return out;
 }

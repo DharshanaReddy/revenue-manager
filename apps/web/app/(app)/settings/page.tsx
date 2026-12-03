@@ -7,6 +7,7 @@ import { app } from '@/lib/server.ts';
 import { asMember } from '@/lib/session.ts';
 import { preferenceFor } from '@stowly/messaging';
 import { LimitsForm, LinkForm, ModeForm, PauseForm, PrefForm } from './forms.tsx';
+import { TenantData } from './tenant-data.tsx';
 
 export const dynamic = 'force-dynamic';
 const hhmm = (m: number) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
@@ -46,6 +47,7 @@ export default async function SettingsPage() {
           {canManage && <LinkForm />}
         </div>
       </Card>
+      {isOwner && <Card title="Tenant data requests"><TenantData /></Card>}
       <Card title="Sites">
         <div id="sites" className="overflow-x-auto"><table className="w-full text-sm">
           <thead className="text-left text-xs text-stone-500"><tr><th className="py-1.5">Site</th><th>Notice period</th><th>Data as of</th></tr></thead>

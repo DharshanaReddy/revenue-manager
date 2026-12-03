@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { MockConnector, type LeaseRow } from '@stowly/connectors';
-import { openTestDb, s, withOrg, type RootDb } from '@stowly/db';
+import { chat, openTestDb, s, withOrg, type RootDb } from '@stowly/db';
 import * as W from '../src/index.ts';
 
 const DAY = 86_400_000;
@@ -381,5 +381,64 @@ describe('outcomes and privacy', () => {
     expect((await run(SEND, c => c.o.tx.select().from(s.tenant)))[0]).toMatchObject({ name: 'Erased tenant', email: null });
     const audit = JSON.stringify(await run(SEND, c => c.o.tx.select().from(s.auditEvent)));
     expect(audit).not.toMatch(/Secret|t0@example/);
+  });
+});
+
+describe('weekly report', () => {
+  it('counts from stored records, compares forecast with actual like for like, and lists next steps', async () => {
+    await setup({ n: 2 }); await noticed(); await imp(EFFECTIVE);
+    expect((await W.applyDue(db, org, conn, EFFECTIVE)).applied).toBe(2);
+    const r = await run(plus(EFFECTIVE, 1), c => W.weeklyReport(c), { kind: 'user', userId: 'viewer' });
+    expect(r.applied).toEqual({ count: 2, monthly: 1800 });
+    expect(r).toMatchObject({ earningMonthly: 1800, earningAnnual: 21600, scheduled: { count: 0 }, pending: { count: 0 }, week: { applied: 2, failed: 0, reverted: 0 }, lift: { status: 'not_enough_data' } });
+    const recsNow = await recs();
+    expect(r.forecastVsActual).toEqual({ items: 2, expected: Math.round(recsNow.reduce((a, x) => a + x.delta * (1 - x.expectedMoveOutProb), 0)), actual: 1800 });
+    expect(r.nextSteps).toEqual(['Nothing needs you this week.']);
+    // A tenant who left no longer counts as earning.
+    await imp(plus(EFFECTIVE, 2), [leases[0]!, { ...leases[1]!, status: 'ended', moveOutDate: '2026-08-02' }]);
+    expect((await run(plus(EFFECTIVE, 2), c => W.weeklyReport(c))).earningMonthly).toBe(900);
+  });
+  it('points at what needs doing', async () => {
+    await setup({ n: 2 }); await start();
+    const r = await run(plus(START, 8), c => W.weeklyReport(c));
+    expect(r.pending.count).toBe(2);
+    expect(await run(plus(START, 8), c => W.health(c))).toEqual({ applyFailed: 0, noticeFailed: 0, staleSites: 1, waitingForApproval: 2, openTasks: 0, messagesFailed: 0 });
+    expect(r.nextSteps).toEqual([expect.stringMatching(/^2 increases \(\+£18\/month\) wait for your approval until 2026-06-22\.$/), 'Upload fresh data for Site A.']);
+  });
+});
+
+describe('tenant data', () => {
+  it('owner can find and export everything held about a tenant; the export is audited', async () => {
+    await setup({ n: 2 }); await noticed();
+    expect((await run(SEND, c => W.findTenants(c, '201'))).map(t => t.externalId)).toEqual(['T1']);
+    expect((await run(SEND, c => W.findTenants(c, 'secret name 0'))).map(t => t.units)).toEqual([['200']]);
+    const [t] = await run(SEND, c => W.findTenants(c, 'T0'));
+    const x = await run(SEND, c => W.exportTenant(c, t!.id));
+    expect(x.tenant).toMatchObject({ yourTenantId: 'T0', name: 'Secret Name 0', email: 't0@example.test' });
+    expect(x.leases).toMatchObject([{ yourLeaseId: 'L0', unit: '200', currentRent: 9500 }]);
+    expect(x.increases).toMatchObject([{ status: 'notice_sent', proposedRent: 10400 }]);
+    expect(x.notices).toHaveLength(1);
+    const audit = await run(SEND, c => c.o.tx.select().from(s.auditEvent).where(eq(s.auditEvent.action, 'tenant.exported')));
+    expect(audit).toHaveLength(1); expect(JSON.stringify(audit)).not.toMatch(/Secret/);
+    for (const who of ['manager', 'viewer']) {
+      expect(await code(run(SEND, c => W.exportTenant(c, t!.id), { kind: 'user', userId: who }))).toBe('FORBIDDEN');
+      expect(await code(run(SEND, c => W.findTenants(c, 'T0'), { kind: 'user', userId: who }))).toBe('FORBIDDEN');
+    }
+  });
+  it('erasing also removes the name and email from chat history, and exports afterwards hold no details', async () => {
+    await setup({ n: 2 }); await noticed();
+    const [t] = await run(SEND, c => W.findTenants(c, 'T0'));
+    await run(SEND, async c => {
+      const [conv] = await c.o.tx.insert(chat.conversation).values({ orgId: org, userId: 'owner' }).returning();
+      for (const text of ['Is SECRET NAME 0 ok?', 'mail t0@example.test please', 'Secret Name 1 is fine'])
+        await c.o.tx.insert(chat.chatMessage).values({ orgId: org, conversationId: conv!.id, role: 'owner', channel: 'in_app', parts: [{ type: 'text', text }], text });
+    });
+    expect(await run(SEND, c => W.eraseTenant(c, t!.id))).toEqual({ chatMessagesScrubbed: 2 });
+    const msgs = (await run(SEND, c => c.o.tx.select().from(chat.chatMessage))).map(m => m.text).sort();
+    expect(msgs).toEqual(['Is [erased] ok?', 'Secret Name 1 is fine', 'mail [erased] please']);
+    expect(JSON.stringify(await run(SEND, c => c.o.tx.select().from(chat.chatMessage)))).not.toMatch(/Secret Name 0|t0@example/i);
+    const x = await run(SEND, c => W.exportTenant(c, t!.id));
+    expect(JSON.stringify({ tenant: x.tenant, notices: x.notices })).not.toMatch(/Secret Name 0|t0@example/);
+    expect(await code(run(SEND, c => W.eraseTenant(c, t!.id), { kind: 'user', userId: 'manager' }))).toBe('FORBIDDEN');
   });
 });

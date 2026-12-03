@@ -166,11 +166,3 @@ async function reconcileManualApplies(c: Ctx): Promise<void> {
     .where(and(eq(s.recommendation.status, 'awaiting_manual_apply'), sql`${s.lease.currentRent} = ${s.recommendation.proposedRent}`));
   for (const { rec } of rows) await markApplied(c, rec);
 }
-/** Data-protection erasure. Pricing history and audit keep only IDs. */
-export async function eraseTenant(c: Ctx, tenantId: string): Promise<void> {
-  await requireRole(c, 'owner');
-  const [t] = await c.o.tx.update(s.tenant).set({ name: 'Erased tenant', email: null, postalAddress: null, erasedAt: c.now }).where(eq(s.tenant.id, tenantId)).returning();
-  if (!t) throw new WorkflowError('NOT_FOUND', 'Tenant not found');
-  await c.o.tx.update(s.notice).set({ subject: '[erased]', body: '[erased]' }).where(eq(s.notice.tenantId, tenantId));
-  await log(c, 'tenant.erased', 'tenant', tenantId);
-}

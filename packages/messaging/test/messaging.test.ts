@@ -4,7 +4,7 @@ import { noLlm } from '@stowly/assistant';
 import { MockConnector, type LeaseRow } from '@stowly/connectors';
 import { chat, openTestDb, s, withOrg, type RootDb } from '@stowly/db';
 import * as W from '@stowly/workflows';
-import { actOnLink, confirmLink, createSignedLink, peekSignedLink, queueForApprovers, queuePlanReady, scanAlerts, startLink, type Deps } from '@stowly/conversation';
+import { actOnLink, confirmLink, createSignedLink, peekSignedLink, queueForApprovers, queuePlanReady, queueWeeklyReport, scanAlerts, startLink, type Deps } from '@stowly/conversation';
 import { deliverDue, EmailChannel, FakeEmail, FakeWhatsApp, isQuiet, quietEnds, renderWhatsApp, stripReply, WhatsAppChannel, type DeliverDeps } from '../src/index.ts';
 
 const START = new Date('2026-06-15T10:00:00Z'); // 11:00 in London
@@ -228,6 +228,14 @@ describe('proactive messages', () => {
     const r = await rows();
     expect(JSON.stringify(r)).not.toMatch(/Priya/);
     expect(r[0]!.parts).toMatchObject([{ type: 'text', text: expect.stringMatching(/Site A's data was last updated on 2026-06-15/) }, { type: 'link' }]);
+  });
+  it('weekly report: once a week, headline numbers and a link to the full report', async () => {
+    expect(await asOwner(c => queueWeeklyReport(c))).toBe(2);
+    expect(await asOwner(c => queueWeeklyReport(c))).toBe(0);
+    await deliverDue(ddeps());
+    const m = mail.sent.find(x => x.to === 'owner@example.test')!;
+    expect(m.subject).toBe('Your weekly report');
+    expect(m.text).toMatch(/Earning \+£0\/month from applied increases[\s\S]*4 waiting for you[\s\S]*Proven lift: not enough data yet\.[\s\S]*Full report: https:\/\/app\.example\.test\/report/);
   });
   it('people who left the organization get nothing', async () => {
     await asOwner(c => queueForApprovers(c, { kind: 'alert', urgent: true, key: 'x', parts: [{ type: 'text', text: 'x' }], templateParams: ['x'] }));

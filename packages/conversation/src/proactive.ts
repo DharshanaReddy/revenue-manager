@@ -1,7 +1,7 @@
 import { and, eq, gte, inArray, ne } from 'drizzle-orm';
 import { formatMoney, localDate } from '@stowly/core';
 import { chat, s } from '@stowly/db';
-import { analyze, getOrg, loadSettings, type Ctx } from '@stowly/workflows';
+import { analyze, getOrg, loadSettings, weeklyReport, type Ctx } from '@stowly/workflows';
 import { BUTTON } from './actions.ts';
 import { plural } from './plan.ts';
 import type { Part } from './parts.ts';
@@ -60,6 +60,7 @@ export async function queuePlanReady(c: Ctx, runId: string): Promise<number> {
 
 /** Re-reads queued messages at send time, so nothing stale goes out. Returns null to cancel. */
 export async function refresh(c: Ctx, row: typeof chat.proactiveMessage.$inferSelect): Promise<{ parts: Part[]; templateParams: string[] } | null> {
+  if (row.kind === 'weekly_report') { const m = await weeklyMessage(c); return { parts: m.parts, templateParams: m.templateParams }; }
   if (row.kind === 'plan_ready') { const m = await planMessage(c, row.refId!); return m && { parts: m.parts, templateParams: m.templateParams }; }
   if (row.kind === 'reminder') {
     const [run] = await c.o.tx.select().from(s.run).where(eq(s.run.id, row.refId!));
@@ -124,3 +125,26 @@ export async function queueWin(c: Ctx): Promise<number> {
     { type: 'link', label: 'How we measure this', path: '/results' },
   ] });
 }
+
+/** The short weekly message: headline numbers from the report, with a link to the full page. Once per week. */
+export async function weeklyMessage(c: Ctx): Promise<Draft> {
+  const r = await weeklyReport(c), m = await money(c);
+  const lift = r.lift.status === 'conclusive' ? `Proven lift: +${m(r.lift.totalLiftMonthly!)}/month after move-outs.` : r.lift.status === 'inconclusive' ? 'Proven lift: no clear result yet.' : 'Proven lift: not enough data yet.';
+  const lines = [
+    `Earning +${m(r.earningMonthly)}/month from applied increases (${m(r.earningAnnual)} a year)`,
+    `${r.scheduled.count} scheduled, ${r.pending.count} waiting for you`,
+    ...(r.week.invalidated + r.week.failed + r.week.reverted ? [`This week: ${r.week.invalidated} dropped, ${r.week.failed} failed, ${r.week.reverted} undone`] : []),
+    lift,
+  ];
+  return {
+    kind: 'weekly_report', key: `weekly:${r.period}`,
+    templateParams: [`+${m(r.earningMonthly)}/month from applied increases; ${r.pending.count} waiting for you`],
+    parts: [
+      { type: 'text', text: `Your week (${r.period}): ${r.week.applied} increase${r.week.applied === 1 ? '' : 's'} took effect.` },
+      { type: 'card', title: 'Weekly report', lines, buttons: [], state: 'open' },
+      { type: 'followup', text: r.nextSteps[0]! },
+      { type: 'link', label: 'Full report', path: '/report' },
+    ],
+  };
+}
+export async function queueWeeklyReport(c: Ctx): Promise<number> { return queueForApprovers(c, await weeklyMessage(c)); }

@@ -6,9 +6,10 @@ import { MockConnector, mockData } from '@stowly/connectors';
 import { localDate } from '@stowly/core';
 import { migratePg, openLocalDb, openPg, type RootDb } from '@stowly/db';
 import type { Deps } from '@stowly/conversation';
+import { Logger, Metrics } from '@stowly/ops';
 
 /** Server-only wiring. One instance per process, kept across hot reloads in development. */
-export interface App { db: RootDb; auth: ReturnType<typeof createAuth>; llm: Llm; deps: () => Deps; baseUrl: string }
+export interface App { db: RootDb; auth: ReturnType<typeof createAuth>; llm: Llm; deps: () => Deps; baseUrl: string; log: Logger; metrics: Metrics }
 
 export function repoRoot(): string {
   for (let d = process.cwd(), i = 0; i < 8; i++, d = dirname(d)) if (existsSync(join(d, 'packages', 'db', 'migrations'))) return d;
@@ -35,8 +36,9 @@ async function boot(): Promise<App> {
   const llm: Llm = process.env.ANTHROPIC_API_KEY ? new AnthropicLlm() : noLlm;
   // No storage-software connector is configured, so rent changes become manual tasks (read-only mock).
   const connector = new MockConnector(mockData(localDate(new Date(), 'UTC')), false);
-  const log = (event: string, data: Record<string, unknown>) => console.info(JSON.stringify({ event, ...data }));
-  return { db, auth, llm, baseUrl, deps: () => ({ db, llm, connector, now: () => new Date(), log }) };
+  // Structured JSON lines with IDs only; the same events feed the metrics endpoint.
+  const metrics = new Metrics(), log = new Logger(l => console.log(l), metrics, { service: 'web' });
+  return { db, auth, llm, baseUrl, log, metrics, deps: () => ({ db, llm, connector, now: () => new Date(), log: log.asSink }) };
 }
 
 const g = globalThis as unknown as { __stowly?: Promise<App> };

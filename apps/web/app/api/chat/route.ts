@@ -45,7 +45,7 @@ export async function POST(req: Request) {
           { channel: 'in_app', sender: { kind: 'session', userId: m.userId, orgId: m.orgId }, text, providerMessageId: `web:${m.userId}:${id}` });
         send({ t: 'done', status: r.status, parts: r.parts });
       } catch (e) {
-        console.error(e);
+        a.log.error('chat.failed', e, { orgId: m.orgId, userId: m.userId });
         send({ t: 'error', message: 'Something went wrong on our side. Check the plan before trying again.' });
       }
       ctrl.close();

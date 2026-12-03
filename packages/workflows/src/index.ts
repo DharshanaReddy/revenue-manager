@@ -7,3 +7,5 @@ export * from './apply.ts';
 export * from './revert.ts';
 export * from './outcomes.ts';
 export * from './demo.ts';
+export * from './report.ts';
+export * from './privacy.ts';
