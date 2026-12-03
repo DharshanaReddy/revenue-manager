@@ -34,7 +34,8 @@ export default function SignIn() {
   return (
     <main className="mx-auto mt-16 max-w-sm px-6">
       <h1 className="text-2xl font-semibold">Sign in to {PRODUCT.name}</h1>
-      <form action={submit} className="mt-6 flex flex-col gap-4">
+      {/* onSubmit, not action: React clears a form after an action, which would wipe the email after a typo. */}
+      <form onSubmit={e => { e.preventDefault(); void submit(new FormData(e.currentTarget)); }} className="mt-6 flex flex-col gap-4">
         {step === 'password' ? (
           <>
             <Field label="Email" name="email" type="email" autoComplete="email" required />

@@ -5,26 +5,19 @@
  *   npm run dev:setup     create the demo (once)
  *   npm run dev:code      print the current 6-digit sign-in code
  */
-import { createHmac, randomBytes } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { createAuth } from '@stowly/auth';
 import { migratePg, openLocalDb, openPg, s } from '@stowly/db';
 import { seedDemo } from '@stowly/workflows';
+import { totp } from './totp.ts';
 
 const root = join(import.meta.dirname, '..', '..', '..');
 const dataDir = join(root, '.data');
-const loginFile = join(dataDir, 'demo-login.json');
+const loginFile = process.env.DEMO_LOGIN_FILE ?? join(dataDir, 'demo-login.json');
 
-export function totp(secret: string, at = Date.now()): string {
-  const abc = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
-  const bits = [...secret.replace(/=+$/, '').toUpperCase()].map(c => abc.indexOf(c).toString(2).padStart(5, '0')).join('');
-  const key = Buffer.from((bits.match(/.{8}/g) ?? []).map(b => parseInt(b, 2)));
-  const ctr = Buffer.alloc(8); ctr.writeBigUInt64BE(BigInt(Math.floor(at / 30_000)));
-  const h = createHmac('sha1', key).update(ctr).digest(), off = h[19]! & 15;
-  return String((h.readUInt32BE(off) & 0x7fffffff) % 1_000_000).padStart(6, '0');
-}
 
 if (process.argv[2] === 'code') {
   if (!existsSync(loginFile)) { console.error('Run npm run dev:setup first.'); process.exit(1); }

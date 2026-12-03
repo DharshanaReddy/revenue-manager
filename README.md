@@ -2,12 +2,13 @@
 
 AI Revenue Manager for self-storage operators. See [PLAN.md](PLAN.md) for approved decisions.
 
-**Status: Phase 1, steps 1-14: back end, chat engine, WhatsApp and email (against fakes), the web app, weekly report, tenant data requests and monitoring.**
+**Status: Phase 1 complete (steps 1-15), waiting at the Phase 1 checkpoint. See [RUNBOOK.md](RUNBOOK.md) for running and operating it.**
 
 ## Run
 
     npm install
-    npm run check   # types, lint, tests
+    npm run check   # types, lint, unit and integration tests
+    npm run e2e     # builds the app and drives it in Chromium (first run: npx playwright install chromium)
 
 Works on Node 20.19+; Node 24 recommended. Tests use PGlite (in-process Postgres), so Docker is optional.
 
@@ -37,6 +38,8 @@ Pages: Chat (streamed replies with live progress), Approvals (summary, filters, 
 | `messaging` | WhatsApp and email channels against fakes, delivery with quiet hours and limits. See its README for real-provider setup |
 | `chat-ui` | ChatHeader, ActivityChip, MessageBubble, ApprovalCard, ResultChip: shared by the app and, later, the website demo |
 | `ops` | JSON logs that keep IDs only (personal fields are dropped whatever is passed), counters, Prometheus output |
+| `jobs` | The scheduled work: weekly plans, notices, rent changes, alerts, reports, owner messages |
+| `apps/worker` | Runs the jobs on pg-boss in production (Node 22.12+) |
 | `apps/web` | Next.js app: sign-in, chat, approvals, history, tasks, results, settings, signed links |
 
 ## Chat
@@ -69,10 +72,11 @@ Risk weights and move-out probabilities are placeholders, not research. Public h
 
 ## Not built or not verified
 
-- Worker and weekly schedule (pg-boss): runs, notices, apply, expiry, alerts and proactive delivery all exist as functions, but nothing calls them on a timer yet. So the demo has no "new plan ready" message in the chat.
+- The pg-boss worker has not run: it needs Node 22.12+ and a Postgres server (this machine has Node 20 and no Docker). The jobs it runs are tested; locally the dev server runs them.
+- No tenant email provider, so approved notices wait and nothing is applied in the demo.
 - Real WhatsApp and email providers: only fakes. No webhook routes until a provider is chosen.
 - Onboarding screens (create a business, add sites, upload CSVs, confirm notice periods, notice wording). The demo is created by `dev:setup`.
-- End-to-end browser tests, a security pass, rate limits on signed links, and alert rules for the metrics (step 15).
+- Deployment packaging (Dockerfiles); rate limits are per instance (see the runbook).
 - Concurrency across real connections: locks are written but PGlite has one connection.
 - The live LLM intent accuracy has not been measured (needs an API key and your OK to spend).
 - One organization per sign-in; switching between several is not built.
