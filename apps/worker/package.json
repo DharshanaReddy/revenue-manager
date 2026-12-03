@@ -1,0 +1,1 @@
+{"name":"@stowly/worker","version":"0.0.0","private":true,"type":"module","scripts":{"start":"tsx src/main.ts"},"dependencies":{"pg-boss":"12.40.1"}}
