@@ -2,6 +2,7 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 import { listOrgIds, withOrg } from '@stowly/db';
 import { health, type Health } from '@stowly/workflows';
 import { app } from '@/lib/server.ts';
+import { clientIp, limits } from '@/lib/limits.ts';
 
 export const dynamic = 'force-dynamic';
 
@@ -22,7 +23,10 @@ const same = (a: string, b: string) => timingSafeEqual(createHash('sha256').upda
 export async function GET(req: Request) {
   const token = process.env.METRICS_TOKEN;
   if (!token) return new Response('Not found', { status: 404 });
-  if (!same(req.headers.get('authorization') ?? '', `Bearer ${token}`)) return new Response('Unauthorized', { status: 401 });
+  if (!same(req.headers.get('authorization') ?? '', `Bearer ${token}`)) {
+    const allowed = limits().metrics.take(clientIp(req.headers));
+    return new Response(allowed ? 'Unauthorized' : 'Too many tries', { status: allowed ? 401 : 429 });
+  }
   const { db, metrics } = await app();
   const total: Health = { applyFailed: 0, noticeFailed: 0, staleSites: 0, waitingForApproval: 0, openTasks: 0, messagesFailed: 0 };
   const orgs = await listOrgIds(db);

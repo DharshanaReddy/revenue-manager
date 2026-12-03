@@ -5,7 +5,11 @@ import { PRODUCT } from '@stowly/config';
 import { authTables, s, type RootDb } from '@stowly/db';
 
 export interface AuthMail { to: string; kind: 'verify_email' | 'reset_password'; url: string }
-export interface AuthOptions { secret: string; baseURL: string; sendMail: (m: AuthMail) => Promise<void>; rateLimit?: boolean }
+export interface AuthOptions {
+  secret: string; baseURL: string; sendMail: (m: AuthMail) => Promise<void>; rateLimit?: boolean;
+  /** Header holding the client address, set (not appended to) by your proxy. Clients can fake it otherwise. */
+  ipHeader?: string;
+}
 
 /**
  * Password sign-in with optional TOTP.
@@ -25,7 +29,18 @@ export function createAuth(db: RootDb, o: AuthOptions) {
       sendResetPassword: ({ user, url }) => o.sendMail({ to: user.email, kind: 'reset_password', url }),
     },
     emailVerification: { sendOnSignUp: true, sendVerificationEmail: ({ user, url }) => o.sendMail({ to: user.email, kind: 'verify_email', url }) },
-    rateLimit: { enabled: o.rateLimit ?? true, window: 60, max: 100 },
+    // Per client address. Codes are 6 digits, so guesses must be scarce: 5 per 5 minutes is about 1,400 a day.
+    rateLimit: {
+      enabled: o.rateLimit ?? true, window: 60, max: 100,
+      customRules: {
+        '/sign-in/email': { window: 60, max: 5 },
+        '/two-factor/verify-totp': { window: 300, max: 5 },
+        '/two-factor/verify-backup-code': { window: 300, max: 5 },
+        '/two-factor/enable': { window: 300, max: 5 },
+        '/request-password-reset': { window: 300, max: 3 },
+      },
+    },
+    advanced: { ipAddress: { ipAddressHeaders: [o.ipHeader ?? 'x-forwarded-for'] } },
     plugins: [twoFactor({ issuer: PRODUCT.name })],
   });
 }

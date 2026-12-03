@@ -32,7 +32,7 @@ async function boot(): Promise<App> {
     if (process.env.NODE_ENV !== 'production') console.info(`[auth mail] ${m.kind} for ${m.to}: ${m.url}`);
     else throw new Error('No email provider is configured');
   };
-  const auth = createAuth(db, { secret: env('AUTH_SECRET'), baseURL: baseUrl, sendMail });
+  const auth = createAuth(db, { secret: env('AUTH_SECRET'), baseURL: baseUrl, sendMail, ipHeader: process.env.CLIENT_IP_HEADER });
   const llm: Llm = process.env.ANTHROPIC_API_KEY ? new AnthropicLlm() : noLlm;
   // No storage-software connector is configured, so rent changes become manual tasks (read-only mock).
   const connector = new MockConnector(mockData(localDate(new Date(), 'UTC')), false);

@@ -3,6 +3,7 @@ import { handleMessage } from '@stowly/conversation';
 import { app } from '@/lib/server.ts';
 import { viewer } from '@/lib/session.ts';
 import { loadThread } from '@/lib/thread.ts';
+import { limits } from '@/lib/limits.ts';
 
 export const dynamic = 'force-dynamic';
 
@@ -31,6 +32,7 @@ export async function POST(req: Request) {
   if (req.headers.get('origin') !== new URL(a.baseUrl).origin) return Response.json({ error: 'bad_origin' }, { status: 403 });
   const m = await member();
   if (!m) return Response.json({ error: 'signed_out' }, { status: 401 });
+  if (!limits().chat.take(m.userId)) return Response.json({ error: 'slow_down' }, { status: 429 });
   const body = await req.json().catch(() => null) as { text?: unknown; id?: unknown } | null;
   const text = typeof body?.text === 'string' ? body.text.trim().slice(0, 2000) : '';
   const id = typeof body?.id === 'string' && /^[\w-]{8,64}$/.test(body.id) ? body.id : null;

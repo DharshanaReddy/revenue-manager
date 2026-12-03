@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fallbackRate, Logger, Metrics, scrub } from '../src/index.ts';
+import { fallbackRate, Logger, Metrics, RateLimiter, scrub } from '../src/index.ts';
 
 describe('logs', () => {
   it('keep IDs, codes and counts; drop anything that could be personal or free text', () => {
@@ -37,5 +37,15 @@ describe('metrics', () => {
     expect(text).toContain('stowly_apply_failed_total 1');
     expect(text).not.toContain('o-1'); // organization IDs are not labels
     expect(text).toContain('# TYPE stowly_apply_failed_now gauge\nstowly_apply_failed_now 2');
+  });
+});
+
+describe('rate limits', () => {
+  it('allow up to the limit per key and window, then refuse until the window passes', () => {
+    let now = 0;
+    const r = new RateLimiter(2, 1000, () => now);
+    expect([r.take('a'), r.take('a'), r.take('a'), r.take('b')]).toEqual([true, true, false, true]);
+    now = 1000;
+    expect(r.take('a')).toBe(true);
   });
 });

@@ -63,4 +63,15 @@ describe('sign-in', () => {
     await db.insert(s.organization).values({ id: 'o', name: 'o', currency: 'GBP', locale: 'en-GB', aiName: 'x' });
     await expect(withOrg(db, 'o', o => o.tx.select().from(authTables.authSession))).rejects.toThrow();
   });
+  it('limits guessing: sign-in and code attempts are rate-limited per address', async () => {
+    const limited = createAuth(db, { secret: 'test-only-secret-'.repeat(3), baseURL: base, sendMail: async () => undefined });
+    const hit = (path: string, body: unknown) => limited.handler(new Request(`${base}/api/auth${path}`, { method: 'POST', headers: { 'content-type': 'application/json', origin: base, 'x-forwarded-for': '203.0.113.9' }, body: JSON.stringify(body) }));
+    const codes = [];
+    for (let i = 0; i < 7; i++) codes.push((await hit('/two-factor/verify-totp', { code: '000000' })).status);
+    expect(codes.slice(0, 5)).not.toContain(429);
+    expect(codes.slice(5)).toEqual([429, 429]);
+    const signIns = [];
+    for (let i = 0; i < 6; i++) signIns.push((await hit('/sign-in/email', { email, password: 'wrong-password-99' })).status);
+    expect(signIns.at(-1)).toBe(429);
+  });
 });

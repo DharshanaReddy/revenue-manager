@@ -108,3 +108,23 @@ export function fallbackRate(m: Metrics, where?: string): number | null {
   const ok = m.sum('stowly_llm_ok_total', match), bad = m.sum('stowly_llm_fallback_total', match);
   return ok + bad ? bad / (ok + bad) : null;
 }
+
+/**
+ * Fixed-window limiter kept in memory. Good for one instance; with several, each instance counts on its own,
+ * so the effective limit multiplies by the number of instances (see the runbook).
+ */
+export class RateLimiter {
+  private hits = new Map<string, { start: number; n: number }>();
+  constructor(private readonly max: number, private readonly windowMs: number, private readonly now: () => number = Date.now) {}
+  /** True if allowed. */
+  take(key: string): boolean {
+    const t = this.now(), h = this.hits.get(key);
+    if (!h || t - h.start >= this.windowMs) {
+      if (this.hits.size > 50_000) for (const [k, v] of this.hits) if (t - v.start >= this.windowMs) this.hits.delete(k);
+      this.hits.set(key, { start: t, n: 1 });
+      return true;
+    }
+    h.n++;
+    return h.n <= this.max;
+  }
+}

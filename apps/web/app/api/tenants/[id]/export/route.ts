@@ -2,6 +2,7 @@ import { withOrg } from '@stowly/db';
 import { exportTenant, isWorkflowError } from '@stowly/workflows';
 import { app } from '@/lib/server.ts';
 import { viewer } from '@/lib/session.ts';
+import { limits } from '@/lib/limits.ts';
 
 export const dynamic = 'force-dynamic';
 
@@ -11,6 +12,7 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
   const v = await viewer();
   const m = v?.twoFactor ? v.memberships[0] : undefined;
   if (!v || !m) return new Response('Sign in first', { status: 401 });
+  if (!limits().export.take(v.userId)) return new Response('Too many exports. Try again later.', { status: 429 });
   if (!/^[\w-]{1,64}$/.test(id)) return new Response('Not found', { status: 404 });
   const { db, log } = await app();
   try {
