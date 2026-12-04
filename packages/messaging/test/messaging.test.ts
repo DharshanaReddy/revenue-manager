@@ -4,7 +4,7 @@ import { noLlm } from '@stowly/assistant';
 import { MockConnector, type LeaseRow } from '@stowly/connectors';
 import { chat, openTestDb, s, withOrg, type RootDb } from '@stowly/db';
 import * as W from '@stowly/workflows';
-import { actOnLink, confirmLink, createSignedLink, peekSignedLink, queueForApprovers, queuePlanReady, queueWeeklyReport, scanAlerts, startLink, type Deps } from '@stowly/conversation';
+import { actOnLink, confirmLink, createSignedLink, peekSignedLink, planMessage, queueForApprovers, queuePlanReady, queueWeeklyReport, scanAlerts, startLink, type Deps } from '@stowly/conversation';
 import { deliverDue, EmailChannel, FakeEmail, FakeWhatsApp, isQuiet, quietEnds, renderWhatsApp, stripReply, WhatsAppChannel, type DeliverDeps } from '../src/index.ts';
 
 const START = new Date('2026-06-15T10:00:00Z'); // 11:00 in London
@@ -236,6 +236,16 @@ describe('proactive messages', () => {
     const m = mail.sent.find(x => x.to === 'owner@example.test')!;
     expect(m.subject).toBe('Your weekly report');
     expect(m.text).toMatch(/Earning \+£0\/month from applied increases[\s\S]*4 waiting for you[\s\S]*Proven lift: not enough data yet\.[\s\S]*Full report: https:\/\/app\.example\.test\/report/);
+  });
+  it('the plan message says which increases were held for a high move-out month, and why', async () => {
+    const runId = await asOwner(async c => {
+      await c.o.tx.update(s.lease).set({ billingDay: 20 }).where(eq(s.lease.externalId, 'L0'));
+      await c.o.tx.update(s.lease).set({ billingDay: 20 }).where(eq(s.lease.externalId, 'L1'));
+      await W.updateSettings({ ...c, actor: { kind: 'user', userId: 'owner' } }, { blackout_months: [8], seasonal_max_delay_days: 20 });
+      return (await W.startRun({ ...c, actor: { kind: 'user', userId: 'owner' } }, 'manual', { seed: 'x' })).runId;
+    });
+    const m = await asOwner(c => planMessage(c, runId));
+    expect(m!.parts.map(p => (p.type === 'text' ? p.text : '')).join(' ')).toContain("I've held 2 increases until after August; you asked me to avoid August at Site A.");
   });
   it('people who left the organization get nothing', async () => {
     await asOwner(c => queueForApprovers(c, { kind: 'alert', urgent: true, key: 'x', parts: [{ type: 'text', text: 'x' }], templateParams: ['x'] }));

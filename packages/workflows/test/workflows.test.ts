@@ -475,3 +475,42 @@ describe('self-serve setup and the rent-check import', () => {
   });
 });
 
+
+describe('seasonal timing', () => {
+  // Notice on 16 Jun + 30 days, billed on the 1st: the increase would start 1 August.
+  it('moves an increase out of a high month when it can, and says why', async () => {
+    await setup({ n: 2 });
+    await run(START, c => W.updateSettings(c, { blackout_months: [8] }));
+    await start();
+    const r = await recs();
+    expect(r).toHaveLength(2);
+    expect(r[0]!.reasonCodes).toContain('SEASONAL_SHIFT');
+    expect(r[0]!.explanation).toMatch(/Starts after August, when move-outs here usually rise\.$/);
+    await approveAll();
+    await W.sendDueNotices(db, org, mailer, SEND);
+    expect((await recs()).map(x => x.effectiveDate)).toEqual(['2026-09-01', '2026-09-01']);
+    expect(mailer.sent[0]!.body).toMatch(/1 September 2026/);
+  });
+  it('defers to a later plan when the move would be too long, with a reason the owner can see', async () => {
+    await setup({ n: 2 });
+    await run(START, c => W.updateSettings(c, { blackout_months: [8, 9] }));
+    await start();
+    expect(await recs()).toEqual([]);
+    const skips = await run(START, c => c.o.tx.select().from(s.leaseSkip));
+    expect(skips.map(k => [k.reason, k.detail])).toEqual([['SEASONAL_DEFER', 'Site A|8'], ['SEASONAL_DEFER', 'Site A|8']]);
+  });
+  it('checks again when the notice really goes, and drops it rather than start in a high month', async () => {
+    await setup({ n: 1 });
+    await start(); await approveAll();
+    await run(START, c => W.updateSettings(c, { blackout_months: [8, 9] }));
+    await W.sendDueNotices(db, org, mailer, SEND);
+    expect((await recs())[0]).toMatchObject({ status: 'invalidated', statusReason: 'SEASONAL_DEFER' });
+    expect(mailer.sent).toEqual([]);
+  });
+  it('turned off, only owner blackouts apply', async () => {
+    await setup({ n: 1 });
+    await run(START, c => W.updateSettings(c, { avoid_high_move_out_months: false }));
+    await start();
+    expect((await recs())[0]!.reasonCodes).not.toContain('SEASONAL_SHIFT');
+  });
+});

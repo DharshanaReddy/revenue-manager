@@ -2,11 +2,12 @@ import { createHash, randomUUID } from 'node:crypto';
 import { and, desc, eq, gt, inArray, lt } from 'drizzle-orm';
 import {
   addDays, assignHoldout, DEFAULT_MOVE_OUT, ENGINE_VERSION, expectedNet12m, DEFAULT_VACANCY_MONTHS, FORECAST_VERSION, forecastBatch, formatMoney, HOLDOUT_WINDOW_DAYS,
-  isoWeek, localDate, moveOutProbability, priceLease, whatIf, type LeaseInput, type MoveOutTable, type Proposal, type Settings, type Skip, type WhatIfResult,
+  isoWeek, localDate, MONTH_NAMES, moveOutProbability, priceLease, whatIf, type LeaseInput, type MoveOutTable, type Proposal, type Settings, type Skip, type WhatIfResult,
 } from '@stowly/core';
 import { ev, lockOrg, s, type RecStatus } from '@stowly/db';
 import { getOrg, log, requireRole, transition, WorkflowError, type Ctx, type Rec } from './base.ts';
 import { loadSettings } from './setup.ts';
+import { factorFor, seasonalDate, siteSeasons } from './seasons.ts';
 import { approve } from './approvals.ts';
 
 const LIVE: RecStatus[] = ['approved', 'edited', 'held', 'awaiting_mail_confirmation', 'notice_sent', 'awaiting_manual_apply', 'apply_failed'];
@@ -98,6 +99,19 @@ export async function startRun(c: Ctx, trigger: 'schedule' | 'manual', opts: { s
   const skips: Skip[] = []; let proposals: Proposal[] = [];
   for (const l of loaded) { const r = priceLease(l.input, l.settings, l.siteToday); if (r.kind === 'proposal') proposals.push(r); else skips.push(r); }
 
+  // Seasonal timing (D37), before the holdout so a deferred tenant is not assigned to either group.
+  // The date assumes a notice tomorrow; it is worked out again, the same way, when the notice really goes.
+  const seasons = await siteSeasons(c), factor = new Map<string, number>(), shiftedFrom = new Map<string, number>();
+  proposals = proposals.filter(p => {
+    const l = byLease.get(p.leaseId)!, ss = seasons.get(l.input.siteId)!;
+    const a = seasonalDate(ss, l, addDays(l.siteToday, 1));
+    if (!a) return true;
+    if (a.kind === 'defer') { skips.push({ kind: 'skip', leaseId: p.leaseId, reason: 'SEASONAL_DEFER', detail: `${ss.name}|${a.month}` }); return false; }
+    if (a.kind === 'shift') { p.reasonCodes.push('SEASONAL_SHIFT'); shiftedFrom.set(p.leaseId, Number(a.from.slice(5, 7))); }
+    factor.set(p.leaseId, factorFor(ss, a.date));
+    return true;
+  });
+
   // Superseded first so the one-live-increase index cannot collide.
   const old = await tx.select().from(s.recommendation).where(inArray(s.recommendation.status, ['pending_approval', 'draft']));
   for (const r of old) await transition(c, r, 'invalidated', { statusReason: 'REPLACED_BY_NEW_PLAN' });
@@ -132,14 +146,14 @@ export async function startRun(c: Ctx, trigger: 'schedule' | 'manual', opts: { s
   await tx.insert(s.run).values({
     id: runId, orgId, period, sequence: (same[0]?.sequence ?? 0) + 1, trigger, status: 'completed', mode, engineVersion: ENGINE_VERSION, forecastVersion: FORECAST_VERSION, seed,
     inputHash: createHash('sha256').update(JSON.stringify(loaded.map(l => [l.input, l.siteToday]))).digest('hex'), settingsSnapshot: { org: settings.org, sites: snapshot }, moveOutTable: table, counts,
-    forecast: forecastBatch(proposals, seed, table), expiresAt: new Date(c.now.getTime() + settings.org.approval_expiry_days * 86_400_000), createdAt: c.now,
+    forecast: forecastBatch(proposals.map(p => ({ ...p, seasonalFactor: factor.get(p.leaseId) ?? 1 })), seed, table), expiresAt: new Date(c.now.getTime() + settings.org.approval_expiry_days * 86_400_000), createdAt: c.now,
   });
   const recs: Rec[] = [];
   for (const p of proposals) {
-    const l = byLease.get(p.leaseId)!, prob = moveOutProbability(p, table);
+    const l = byLease.get(p.leaseId)!, prob = Math.min(1, moveOutProbability(p, table) * (factor.get(p.leaseId) ?? 1)), from = shiftedFrom.get(p.leaseId);
     const [r] = await tx.insert(s.recommendation).values({
       orgId, runId, leaseId: p.leaseId, unitId: l.input.unitId, siteId: l.input.siteId, tenantId: l.input.tenantId, currentRent: p.currentRent, streetRateAtCalc: p.streetRate, proposedRent: p.proposedRent, delta: p.delta, deltaBp: p.deltaBp,
-      reasonCodes: p.reasonCodes, explanation: explain(p, l.input, l.settings, org.locale), riskScore: p.riskScore, riskBand: p.riskBand, paymentHistoryUnknown: p.paymentHistoryUnknown,
+      reasonCodes: p.reasonCodes, explanation: explain(p, l.input, l.settings, org.locale) + (from ? ` Starts after ${MONTH_NAMES[from - 1]}, when move-outs here usually rise.` : ''), riskScore: p.riskScore, riskBand: p.riskBand, paymentHistoryUnknown: p.paymentHistoryUnknown,
       expectedMoveOutProb: prob, expectedNet12m: expectedNet12m({ delta: p.delta, currentRent: p.currentRent, p: prob, vacancyMonths: DEFAULT_VACANCY_MONTHS }),
       engineVersion: ENGINE_VERSION, forecastVersion: FORECAST_VERSION, status: mode === 'shadow' ? 'draft' : 'pending_approval',
     }).returning();

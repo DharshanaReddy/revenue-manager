@@ -25,10 +25,11 @@ export interface BatchForecast {
   version: string; tableVersion: string; calibrated: boolean; count: number; grossMonthly: number;
   extraMonthly: Range; moveOuts: Range; net12m: Range;
 }
-export interface ForecastItem { delta: number; currentRent: number; riskBand: RiskBand; vacancyMonths?: number }
+/** seasonalFactor: the move-out factor of the month the increase takes effect (1 = average month; omitted = 1). */
+export interface ForecastItem { delta: number; currentRent: number; riskBand: RiskBand; vacancyMonths?: number; seasonalFactor?: number }
 
 export function forecastBatch(items: readonly ForecastItem[], seed: string, table = DEFAULT_MOVE_OUT, draws = 2000): BatchForecast {
-  const rows = items.map(i => ({ ...i, p: moveOutProbability(i, table), vac: i.vacancyMonths ?? DEFAULT_VACANCY_MONTHS }));
+  const rows = items.map(i => ({ ...i, p: Math.min(1, moveOutProbability(i, table) * (i.seasonalFactor ?? 1)), vac: i.vacancyMonths ?? DEFAULT_VACANCY_MONTHS }));
   const rng = createRng(`${FORECAST_VERSION}:${seed}`);
   const m: number[] = [], o: number[] = [], n: number[] = [];
   for (let k = 0; k < draws; k++) {

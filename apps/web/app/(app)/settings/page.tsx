@@ -1,7 +1,9 @@
+import { Fragment } from 'react';
 import { and, eq } from 'drizzle-orm';
 import { exponentOf, localDate } from '@stowly/core';
 import { chat, ev, s } from '@stowly/db';
-import { getOrg, loadSettings } from '@stowly/workflows';
+import { getOrg, loadSettings, siteSeasons } from '@stowly/workflows';
+import { Season, type SeasonView } from './season.tsx';
 import { Badge, Card } from '@/components/ui.tsx';
 import { app } from '@/lib/server.ts';
 import { asMember } from '@/lib/session.ts';
@@ -29,7 +31,9 @@ export default async function SettingsPage() {
         dead: mine.filter(x => x.d.status === 'dead').slice(0, 10).map(x => ({ id: x.d.id, type: x.type, error: x.d.lastError })) };
     });
     const hasInbound = (await c.o.tx.select().from(ev.inboundSecret)).length > 0;
-    return { org, st, sites, pref, m, endpoints, hasInbound };
+    const seasons: Record<string, SeasonView> = {};
+    for (const x of (await siteSeasons(c)).values()) seasons[x.siteId] = { siteId: x.siteId, neutral: x.profile.neutral, neutralReason: x.profile.neutralReason, months: x.profile.months, minMonths: x.minMonths, factors: x.profile.factors, high: [...x.high].sort((a, b) => a - b), blackout: x.blackout };
+    return { org, st, sites, pref, m, endpoints, hasInbound, seasons };
   });
   const links = await db.select().from(chat.channelIdentity).where(and(eq(chat.channelIdentity.userId, d.m.userId), eq(chat.channelIdentity.memberOrgId, d.m.orgId)));
   const isOwner = d.m.role === 'owner', canManage = isOwner || d.m.role === 'manager';
@@ -65,11 +69,14 @@ export default async function SettingsPage() {
           <tbody>{d.sites.map(x => {
             const stale = !x.dataAsOf || Date.now() - x.dataAsOf.getTime() > d.st.stale_after_days * 86_400_000;
             return (
-              <tr key={x.id} className="border-t border-stone-100">
-                <td className="py-1.5 font-medium">{x.name}</td>
-                <td>{x.noticeConfirmedAt ? `${x.noticeDays} days${x.requiresMail ? ', by post' : ''}` : <Badge tone="amber">not confirmed</Badge>}</td>
-                <td>{x.dataAsOf ? localDate(x.dataAsOf, x.timeZone) : 'never'} {stale && <Badge tone="red">out of date</Badge>}</td>
-              </tr>
+              <Fragment key={x.id}>
+                <tr className="border-t border-stone-100">
+                  <td className="py-1.5 font-medium">{x.name}</td>
+                  <td>{x.noticeConfirmedAt ? `${x.noticeDays} days${x.requiresMail ? ', by post' : ''}` : <Badge tone="amber">not confirmed</Badge>}</td>
+                  <td>{x.dataAsOf ? localDate(x.dataAsOf, x.timeZone) : 'never'} {stale && <Badge tone="red">out of date</Badge>}</td>
+                </tr>
+                {d.seasons[x.id] && <tr><td colSpan={3} className="pb-3"><Season v={d.seasons[x.id]!} isOwner={isOwner} /></td></tr>}
+              </Fragment>
             );
           })}</tbody>
         </table></div>

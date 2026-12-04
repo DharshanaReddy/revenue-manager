@@ -6,3 +6,4 @@ export * from './pricing-engine.ts';
 export * from './forecast.ts';
 export * from './experiments.ts';
 export * from './rent-check.ts';
+export * from './seasonality.ts';

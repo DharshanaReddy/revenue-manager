@@ -92,3 +92,13 @@ export async function linkConfirmAction(_: Result, f: FormData): Promise<Result>
     return ok ? { ok: true, text: 'Linked. You can now message me from there.' } : { ok: false, text: 'That code is wrong or has expired. Ask for a new one.' };
   } catch (e) { return fail(e); }
 }
+
+/** Owner only: months never to start an increase in at one site (e.g. student move-out season). */
+export async function blackoutAction(_: Result, f: FormData): Promise<Result> {
+  try {
+    const months = f.getAll('month').map(Number).filter(m => Number.isInteger(m) && m >= 1 && m <= 12);
+    await asMember(c => updateSettings(c, { blackout_months: months }, String(f.get('siteId'))));
+    revalidatePath('/settings');
+    return { ok: true, text: 'Saved. The next plan uses this.' };
+  } catch (e) { return fail(e); }
+}

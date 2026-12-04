@@ -1,7 +1,7 @@
 import { and, eq, gte, inArray, ne } from 'drizzle-orm';
-import { formatMoney, localDate } from '@stowly/core';
+import { formatMoney, localDate, MONTH_NAMES } from '@stowly/core';
 import { chat, s } from '@stowly/db';
-import { analyze, getOrg, loadSettings, weeklyReport, type Ctx } from '@stowly/workflows';
+import { analyze, getOrg, loadSettings, siteSeasons, weeklyReport, type Ctx } from '@stowly/workflows';
 import { BUTTON } from './actions.ts';
 import { plural } from './plan.ts';
 import type { Part } from './parts.ts';
@@ -37,9 +37,21 @@ export async function planMessage(c: Ctx, runId: string): Promise<Draft | null> 
   if (!recs.length) return null;
   const mo = f.moveOuts.expected.toFixed(1);
   const head = `I've found ${plural(tenants, 'tenant')} paying below market across ${plural(sites, 'site')}. Raising them within your ${cap}% limit adds about ${m(f.extraMonthly.expected)}/month (likely range ${m(f.extraMonthly.p10)}–${m(f.extraMonthly.p90)}), with ~${mo} expected move-outs.`;
+  // Seasonal holds (D37), in the owner's words: which site, which month, and why.
+  const seasons = await siteSeasons(c);
+  const deferred = (await c.o.tx.select().from(s.leaseSkip).where(and(eq(s.leaseSkip.runId, runId), eq(s.leaseSkip.reason, 'SEASONAL_DEFER')))).map(k => k.detail ?? '');
+  const groups = new Map<string, number>();
+  for (const d of deferred) groups.set(d, (groups.get(d) ?? 0) + 1);
+  const seasonal = [...groups].map(([d, n]) => {
+    const [site, m] = d.split('|'), month = MONTH_NAMES[Number(m) - 1] ?? 'that month';
+    const ss = [...seasons.values()].find(x => x.name === site);
+    const why = ss?.blackout.includes(Number(m)) ? `you asked me to avoid ${month} at ${site}` : `that's when your ${site} move-outs usually spike`;
+    return `I've held ${plural(n, 'increase')} until after ${month}; ${why}.`;
+  }).join(' ');
   const parts: Part[] = [
     ...(shadow ? [{ type: 'label' as const, text: 'Shadow mode – nothing sent to tenants' }] : []),
     { type: 'text', text: shadow ? `${head} This is what I would do; nothing will be sent while you're in shadow mode.` : `${head} Want the details, or approve all?` },
+    ...(seasonal ? [{ type: 'text' as const, text: seasonal }] : []),
     { type: 'card', title: `${plural(recs.length, 'increase')}, ${shadow ? 'for review only' : 'ready when you are'}`, lines: [`+${m(f.extraMonthly.expected)}/month expected`, `~${mo} likely move-outs`, ...(held ? [`${held} held back to measure results`] : [])], buttons: shadow ? [{ label: 'Review', payload: BUTTON.review }] : planButtons, state: 'open' },
     { type: 'link', label: 'Open the plan', path: '/inbox' },
   ];

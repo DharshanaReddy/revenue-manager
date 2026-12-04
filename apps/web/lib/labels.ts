@@ -16,6 +16,7 @@ export const SKIP_LABELS: Record<SkipReason, string> = {
   RISK_BAND_NOT_ALLOWED: 'Move-out risk too high for your settings',
   BELOW_MIN_INCREASE: 'Increase would be too small',
   HELD_FOR_MEASUREMENT: 'Held back to measure results',
+  SEASONAL_DEFER: 'Held until after a high move-out month',
 };
 
 export const STATUS_LABELS: Record<RecStatus, string> = {

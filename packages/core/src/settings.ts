@@ -39,6 +39,13 @@ export const SettingsSchema = z.strictObject({
   stale_after_days: z.number().int().min(1).max(60).default(7),
   price_format: z.enum(['whole', 'half', 'any', 'ending_95', 'ending_99']).default('whole'),
   run_schedule: z.literal('weekly').default('weekly'),
+  /** Seasonal timing (D37). */
+  avoid_high_move_out_months: z.boolean().default(true),
+  seasonal_threshold: z.number().min(1).max(5).default(1.2),
+  seasonal_max_delay_days: z.number().int().min(0).max(120).default(45),
+  seasonal_min_history_months: z.number().int().min(12).max(120).default(24),
+  /** Months (1-12) never to start an increase in, e.g. student move-out season. Usually set per site. */
+  blackout_months: z.array(z.number().int().min(1).max(12)).max(12).default([]),
 });
 export type Settings = z.infer<typeof SettingsSchema>;
 export const defaultSettings = (): Settings => SettingsSchema.parse({});

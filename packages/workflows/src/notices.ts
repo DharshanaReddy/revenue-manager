@@ -4,6 +4,7 @@ import { addDays, checkEdit, checkEligibility, effectiveDate, formatMoney, local
 import { lockOrg, s, withOrg, type RootDb } from '@stowly/db';
 import { actorId, getOrg, log, openTask, requireRole, transition, WorkflowError, type Actor, type Ctx, type Rec } from './base.ts';
 import { loadLeases, type LoadedLease } from './runs.ts';
+import { seasonalDate, siteSeasons } from './seasons.ts';
 
 export interface TenantMailer {
   /** Must not send twice for the same idempotencyKey. Throws on failure. */
@@ -123,7 +124,8 @@ async function queueDue(c: Ctx): Promise<void> {
     if (mail) {
       const lines: Line[] = [];
       for (const { rec, l } of ready) {
-        const eff = datesFor(l, addDays(l.siteToday, MAIL_SLACK_DAYS), sites.find(x => x.id === rec.siteId)!.noticeDays);
+        const eff = await datesFor(c, l, addDays(l.siteToday, MAIL_SLACK_DAYS), sites.find(x => x.id === rec.siteId)!.noticeDays);
+        if (eff === null) { await transition(c, rec, 'invalidated', { statusReason: 'SEASONAL_DEFER' }); continue; }
         await transition(c, rec, 'awaiting_mail_confirmation', { effectiveDate: eff });
         lines.push(await noticeLine(c, rec, eff));
       }
@@ -132,9 +134,13 @@ async function queueDue(c: Ctx): Promise<void> {
     }
   }
 }
-function datesFor(l: LoadedLease, noticeDate: string, noticeDays: number | null): string {
+/** The effective date, moved past high move-out months (D37). Null: it can't be moved enough, so the increase waits for a later plan. */
+async function datesFor(c: Ctx, l: LoadedLease, noticeDate: string, noticeDays: number | null): Promise<string | null> {
   if (!noticeDays) throw new WorkflowError('NOT_READY', 'Notice period not confirmed');
-  return effectiveDate({ noticeDate, noticeDays, billingDay: l.input.billingDay!, align: l.settings.align_to_billing_date });
+  const ss = (await siteSeasons(c)).get(l.input.siteId);
+  const a = ss ? seasonalDate({ ...ss, noticeDays }, l, noticeDate) : null;
+  if (a?.kind === 'defer') return null;
+  return a ? a.date : effectiveDate({ noticeDate, noticeDays, billingDay: l.input.billingDay!, align: l.settings.align_to_billing_date });
 }
 
 /**
@@ -172,7 +178,9 @@ async function claimNotice(c: Ctx, id: string) {
       const l = await usable(c, r);
       if (!l) { if ((await c.o.tx.select().from(s.recommendation).where(eq(s.recommendation.id, r.id)))[0]!.status !== 'invalidated') waiting = true; continue; }
       const [site] = await c.o.tx.select().from(s.site).where(eq(s.site.id, r.siteId));
-      effective[r.id] = datesFor(l, l.siteToday, site!.noticeDays);
+      const eff = await datesFor(c, l, l.siteToday, site!.noticeDays);
+      if (eff === null) { await transition(c, r, 'invalidated', { statusReason: 'SEASONAL_DEFER' }); continue; }
+      effective[r.id] = eff;
       lines.push(await noticeLine(c, r, effective[r.id]!));
     }
     if (waiting) return null;
