@@ -251,3 +251,19 @@ Main risks: date and notice logic, isolation, intent accuracy, and overstating e
 2. Name the **launch country or states** (D26).
 3. Choose a **project folder** (D27).
 4. Install **Node 24** and start **Docker Desktop** (D28, D29).
+
+---
+
+## 8. Phase 1B decisions (approved 3 Dec 2026)
+
+**D33. Outside signals about a tenant** (`tenant.became_delinquent`, `tenant.move_out_requested`, `tenant.complaint_logged`). Increases not yet noticed are dropped with a visible reason, and the tenant counts as high risk in the next 90 days of plans. Increases already noticed are **flagged to the owner**, who chooses undo (correction notice) or keep. Nothing changes for a noticed tenant without a person deciding. *(Owner's choice.)*
+
+**D34. Spreadsheets.** `read-excel-file` (maintained, MIT, read-only, runs in the browser). Not the npm `xlsx` package, whose npm release is from 2022 with known advisories.
+
+**D35. Rent check gaps, stated, never filled.** No vacant units in the file: occupancy unknown, so a neutral ×1.0 and the occupancy floor is not checked (said beside the headline). No payment-status column: nobody is excluded for arrears (said). Billing day does not affect price; the check does not compute dates. No move-in dates or no street rates: those rows are skipped with the reason, not guessed.
+
+**D36. Notice-style experiment.** Runs only once the owner has approved value points; until then every notice is Plain. Assignment is per notice within the treatment group, 50/50, stratified by site and risk band, seeded and stored.
+
+**D37. Seasonal timing.** An effective date in a high move-out month moves later only (so the notice period still holds), to the first billing date after that month, if that is within 45 days. Otherwise the increase is deferred to a later plan with reason `SEASONAL_DEFER`. Neutral profile under 24 months of history.
+
+**D38. Minimal onboarding.** Needed for the rent check's opt-in import: sign up, confirm email, two-step sign-in, name the business and first site, import (shadow mode). Notice periods and wording are confirmed later in Settings before leaving shadow mode, as now.
