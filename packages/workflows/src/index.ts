@@ -10,3 +10,5 @@ export * from './demo.ts';
 export * from './report.ts';
 export * from './privacy.ts';
 export * from './onboarding.ts';
+export * from './signals.ts';
+export * from './connections.ts';

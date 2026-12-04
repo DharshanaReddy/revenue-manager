@@ -28,6 +28,7 @@ const deps: JobDeps = {
   connector: new MockConnector(mockData(localDate(new Date(), 'UTC')), false),
   mailer: null,
   llm: process.env.ANTHROPIC_API_KEY ? new AnthropicLlm() : null,
+  master: process.env.AUTH_SECRET,
 };
 
 const boss = new PgBoss(url);

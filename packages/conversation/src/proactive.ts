@@ -91,6 +91,17 @@ export async function scanAlerts(c: Ctx): Promise<number> {
   for (const x of await c.o.tx.select({ n: s.notice, r: s.recommendation }).from(s.notice).innerJoin(s.recommendation, eq(s.recommendation.noticeId, s.notice.id)).where(inArray(s.notice.status, ['bounced', 'failed'])))
     n += await queueForApprovers(c, { kind: 'alert', urgent: true, key: `alert:notice:${x.n.id}`, refId: x.n.id, templateParams: [`Unit ${units.get(x.r.unitId)}: a notice wasn't delivered`],
       parts: [{ type: 'text', text: `The rent notice for unit ${units.get(x.r.unitId)} wasn't delivered (${x.n.status}). The increase won't go ahead until a notice reaches the tenant.` }, { type: 'link', label: 'Fix the address', path: '/tasks' }] });
+  // D33: an outside system reported something about a tenant who already has their notice. The owner decides.
+  const SIGNAL_TEXT: Record<string, string> = { delinquent: 'fell behind on payments', move_out_requested: 'asked to move out', complaint_logged: 'logged a complaint' };
+  for (const x of await c.o.tx.select({ t: s.manualTask, r: s.recommendation }).from(s.manualTask).innerJoin(s.recommendation, eq(s.recommendation.id, s.manualTask.recommendationId)).where(and(eq(s.manualTask.kind, 'review_signal'), eq(s.manualTask.status, 'open')))) {
+    const unit = units.get(x.r.unitId), what = SIGNAL_TEXT[(x.t.detail as { signal?: string } | null)?.signal ?? ''] ?? 'was flagged by another system';
+    n += await queueForApprovers(c, { kind: 'alert', urgent: true, key: `alert:review:${x.t.id}`, refId: x.r.id, templateParams: [`Unit ${unit}: tenant ${what} after their notice`],
+      parts: [
+        { type: 'text', text: `The tenant in unit ${unit} ${what}, but their increase notice has already gone out. Undo the increase (they'll get a correction letter) or keep it?` },
+        { type: 'card', title: `Unit ${unit}: undo or keep?`, lines: ['Nothing changes until you decide'], buttons: [{ label: 'Undo increase', payload: `UNDO ${unit}` }], state: 'open' },
+        { type: 'link', label: 'Keep it, or see details', path: '/tasks' },
+      ] });
+  }
   const st = (await loadSettings(c));
   for (const site of await c.o.tx.select().from(s.site)) {
     const limit = st.forSite(site.id).stale_after_days * 86_400_000;

@@ -41,6 +41,8 @@ export interface LeaseInput {
    * so the modifier is a neutral ×1.0 and the occupancy floor is not checked. The product always knows occupancy.
    */
   occupancyUnknown?: boolean;
+  /** An outside system reported a move-out request or complaint in the last 90 days: counts as high risk. */
+  riskFlag?: boolean;
 }
 export interface Proposal {
   kind: 'proposal'; leaseId: string; currentRent: number; streetRate: number; proposedRent: number; delta: number; deltaBp: number;
@@ -80,6 +82,7 @@ export function riskScore(l: LeaseInput, increaseBp: number, today: IsoDate): nu
   if (!monthsElapsed(l.moveInDate!, today, r.shortStayMonths)) score += r.shortStayPoints;
   if (l.latePaymentLast6m === true) score += r.latePoints;
   if (l.increaseDates.some(x => x <= today && addMonths(x, r.recentIncreaseMonths) > today)) score += r.recentIncreasePoints;
+  if (l.riskFlag) score += r.highFrom;
   return Math.min(100, score);
 }
 export const riskBand = (score: number): RiskBand =>

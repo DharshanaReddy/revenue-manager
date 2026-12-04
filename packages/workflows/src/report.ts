@@ -1,6 +1,7 @@
 import { and, eq, gte, like } from 'drizzle-orm';
 import { formatMoney, isoWeek, localDate, type Analysis } from '@stowly/core';
 import { chat, s, type RecStatus } from '@stowly/db';
+import { emit } from '@stowly/events';
 import { requireRole, getOrg, type Ctx } from './base.ts';
 import { loadSettings } from './setup.ts';
 import { analyze } from './outcomes.ts';
@@ -95,4 +96,14 @@ export async function health(c: Ctx): Promise<Health> {
     openTasks: (await tx.select({ id: s.manualTask.id }).from(s.manualTask).where(eq(s.manualTask.status, 'open'))).length,
     messagesFailed: failedMsgs.length,
   };
+}
+
+/** The weekly hand-off: headline numbers as an event, once per week. */
+export async function emitWeeklyMetrics(c: Ctx): Promise<boolean> {
+  const r = await weeklyReport(c), org = await getOrg(c);
+  const id = await emit(c.o, 'revenue.weekly_metrics', {
+    period: r.period, currency: org.currency, earningMonthly: r.earningMonthly, applied: r.applied.count, scheduled: r.scheduled.count, waiting: r.pending.count,
+    liftStatus: r.lift.status, liftMonthly: r.lift.status === 'conclusive' ? Math.round(r.lift.totalLiftMonthly!) : null,
+  }, { now: c.now, dedupeKey: `weekly:${r.period}` });
+  return id !== null;
 }

@@ -1,10 +1,10 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { and, desc, eq, inArray, lt } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, lt } from 'drizzle-orm';
 import {
   addDays, assignHoldout, DEFAULT_MOVE_OUT, ENGINE_VERSION, expectedNet12m, DEFAULT_VACANCY_MONTHS, FORECAST_VERSION, forecastBatch, formatMoney, HOLDOUT_WINDOW_DAYS,
   isoWeek, localDate, moveOutProbability, priceLease, whatIf, type LeaseInput, type MoveOutTable, type Proposal, type Settings, type Skip, type WhatIfResult,
 } from '@stowly/core';
-import { lockOrg, s, type RecStatus } from '@stowly/db';
+import { ev, lockOrg, s, type RecStatus } from '@stowly/db';
 import { getOrg, log, requireRole, transition, WorkflowError, type Ctx, type Rec } from './base.ts';
 import { loadSettings } from './setup.ts';
 import { approve } from './approvals.ts';
@@ -31,6 +31,9 @@ export async function loadLeases(c: Ctx, opts: { ignoreRecId?: string; leaseId?:
   for (const h of await tx.select().from(s.rateHistory)) if (h.oldRent === null || h.newRent > h.oldRent) hist.set(h.leaseId, [...(hist.get(h.leaseId) ?? []), h.effectiveDate]);
   const pending = new Set((await tx.select().from(s.recommendation).where(inArray(s.recommendation.status, LIVE))).filter(r => r.id !== opts.ignoreRecId).map(r => r.leaseId));
   const controls = (await tx.select().from(s.holdoutAssignment).where(eq(s.holdoutAssignment.group, 'control')));
+  // Outside signals (D33), live for 90 days: arrears exclude; move-out requests and complaints mean high risk.
+  const signals = await tx.select().from(ev.tenantSignal).where(gt(ev.tenantSignal.until, c.now));
+  const signalOf = (tenantId: string, kind: string) => signals.some(x => x.tenantId === tenantId && x.kind === kind);
   const leases = opts.leaseId ? await tx.select().from(s.lease).where(eq(s.lease.id, opts.leaseId)) : await tx.select().from(s.lease);
   return leases.sort((a, b) => (a.id < b.id ? -1 : 1)).map(l => {
     const site = sites.get(l.siteId)!, unit = unitById.get(l.unitId)!, type = types.get(unit.unitTypeId)!;
@@ -40,7 +43,7 @@ export async function loadLeases(c: Ctx, opts: { ignoreRecId?: string; leaseId?:
       input: {
         leaseId: l.id, tenantId: l.tenantId, unitId: l.unitId, unitLabel: unit.label, siteId: l.siteId, unitTypeId: unit.unitTypeId, active: l.status === 'active',
         currency: org.currency, currentRent: l.currentRent, streetRate: type.streetRate, streetCurrency: org.currency, moveInDate: l.moveInDate, billingDay: l.billingDay,
-        delinquent: l.delinquent, latePaymentLast6m: l.latePaymentLast6m, promoEndDate: l.promoEndDate, onPromo: l.onPromo,
+        delinquent: signalOf(l.tenantId, 'delinquent') ? true : l.delinquent, riskFlag: signalOf(l.tenantId, 'move_out_requested') || signalOf(l.tenantId, 'complaint_logged'), latePaymentLast6m: l.latePaymentLast6m, promoEndDate: l.promoEndDate, onPromo: l.onPromo,
         increaseDates: (hist.get(l.id) ?? []).sort(), increasePending: pending.has(l.id),
         held: controls.some(h => h.tenantId === l.tenantId && h.startsOn <= siteToday && h.endsOn >= siteToday),
         occupied: o.o, rentable: o.r, siteDataStale: !site.dataAsOf || c.now.getTime() - site.dataAsOf.getTime() > st.stale_after_days * 86_400_000,

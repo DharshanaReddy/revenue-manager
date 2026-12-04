@@ -1,6 +1,6 @@
 import { and, eq } from 'drizzle-orm';
 import { exponentOf, localDate } from '@stowly/core';
-import { chat, s } from '@stowly/db';
+import { chat, ev, s } from '@stowly/db';
 import { getOrg, loadSettings } from '@stowly/workflows';
 import { Badge, Card } from '@/components/ui.tsx';
 import { app } from '@/lib/server.ts';
@@ -8,6 +8,8 @@ import { asMember } from '@/lib/session.ts';
 import { preferenceFor } from '@stowly/messaging';
 import { LimitsForm, LinkForm, ModeForm, PauseForm, PrefForm } from './forms.tsx';
 import { TenantData } from './tenant-data.tsx';
+import { Connections, type EndpointView } from './connections.tsx';
+import { SUBSCRIBABLE } from '@stowly/events';
 
 export const dynamic = 'force-dynamic';
 const hhmm = (m: number) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
@@ -19,7 +21,15 @@ export default async function SettingsPage() {
     const st = (await loadSettings(c)).org;
     const sites = await c.o.tx.select().from(s.site);
     const pref = await preferenceFor(db, c.o, m.userId);
-    return { org, st, sites, pref, m };
+    const ends = await c.o.tx.select().from(ev.webhookEndpoint);
+    const dels = await c.o.tx.select({ d: ev.webhookDelivery, type: ev.outboxEvent.type }).from(ev.webhookDelivery).innerJoin(ev.outboxEvent, eq(ev.outboxEvent.id, ev.webhookDelivery.eventId));
+    const endpoints: EndpointView[] = ends.map(e => {
+      const mine = dels.filter(x => x.d.endpointId === e.id);
+      return { id: e.id, name: e.name, url: e.url, eventTypes: e.eventTypes, delivered: mine.filter(x => x.d.status === 'delivered').length, pending: mine.filter(x => x.d.status === 'pending' || x.d.status === 'sending').length,
+        dead: mine.filter(x => x.d.status === 'dead').slice(0, 10).map(x => ({ id: x.d.id, type: x.type, error: x.d.lastError })) };
+    });
+    const hasInbound = (await c.o.tx.select().from(ev.inboundSecret)).length > 0;
+    return { org, st, sites, pref, m, endpoints, hasInbound };
   });
   const links = await db.select().from(chat.channelIdentity).where(and(eq(chat.channelIdentity.userId, d.m.userId), eq(chat.channelIdentity.memberOrgId, d.m.orgId)));
   const isOwner = d.m.role === 'owner', canManage = isOwner || d.m.role === 'manager';
@@ -47,6 +57,7 @@ export default async function SettingsPage() {
           {canManage && <LinkForm />}
         </div>
       </Card>
+      {isOwner && <Card title="Connections"><Connections endpoints={d.endpoints} types={SUBSCRIBABLE} hasInbound={d.hasInbound} inboundUrl={`${(await app()).baseUrl}/api/events/in/${d.m.orgId}`} /></Card>}
       {isOwner && <Card title="Tenant data requests"><TenantData /></Card>}
       <Card title="Sites">
         <div id="sites" className="overflow-x-auto"><table className="w-full text-sm">

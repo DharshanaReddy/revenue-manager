@@ -1,5 +1,6 @@
 import { and, eq } from 'drizzle-orm';
 import { audit, s, type OrgDb, type RecStatus, type Role } from '@stowly/db';
+import { emit } from '@stowly/events';
 
 export type Actor = { kind: 'user'; userId: string } | { kind: 'system' };
 export interface Ctx { o: OrgDb; actor: Actor; now: Date }
@@ -50,7 +51,27 @@ export async function transition(c: Ctx, rec: Pick<Rec, 'id' | 'status'>, to: Re
     .where(and(eq(s.recommendation.id, rec.id), eq(s.recommendation.status, rec.status))).returning();
   if (!row) throw new WorkflowError('CONFLICT', 'This recommendation was changed by someone else');
   await log(c, `recommendation.${to}`, 'recommendation', rec.id, { status: rec.status }, { status: to, proposedRent: row.proposedRent, reason: row.statusReason });
+  if (to === 'notice_sent' || to === 'applied' || to === 'reverted') await emitFor(c, row, to);
+  // An undone or cancelled increase settles any open "outside signal" review for it.
+  if (to === 'reverted' || to === 'cancelled' || to === 'invalidated') await c.o.tx.update(s.manualTask).set({ status: 'done', doneBy: actorId(c.actor), doneAt: c.now })
+    .where(and(eq(s.manualTask.recommendationId, row.id), eq(s.manualTask.kind, 'review_signal'), eq(s.manualTask.status, 'open')));
   return row;
+}
+/** Hand-off events, in the same transaction as the change. IDs, unit labels and amounts only. */
+async function emitFor(c: Ctx, r: Rec, to: 'notice_sent' | 'applied' | 'reverted'): Promise<void> {
+  const [x] = await c.o.tx.select({ unit: s.unit, lease: s.lease, tenant: s.tenant, org: s.organization }).from(s.unit)
+    .innerJoin(s.lease, eq(s.lease.id, r.leaseId)).innerJoin(s.tenant, eq(s.tenant.id, r.tenantId)).innerJoin(s.organization, eq(s.organization.id, c.o.orgId))
+    .where(eq(s.unit.id, r.unitId));
+  if (!x) return;
+  const base = { recommendationId: r.id, siteId: r.siteId, unitId: x.unit.externalId, unitLabel: x.unit.label, leaseId: x.lease.externalId, tenantId: x.tenant.externalId, currency: x.org.currency };
+  const opts = { now: c.now, dedupeKey: `${to}:${r.id}` };
+  if (to === 'notice_sent') {
+    await emit(c.o, 'revenue.increase_notice_sent', { ...base, currentRent: r.currentRent, newRent: r.proposedRent, effectiveDate: r.effectiveDate!, riskBand: r.riskBand }, opts);
+    if (r.riskBand === 'high') {
+      await emit(c.o, 'revenue.tenant_at_risk_after_increase', { ...base, newRent: r.proposedRent, effectiveDate: r.effectiveDate!, riskScore: r.riskScore }, { ...opts, dedupeKey: `at_risk:${r.id}` });
+    }
+  } else if (to === 'applied') await emit(c.o, 'revenue.increase_applied', { ...base, oldRent: r.currentRent, newRent: r.proposedRent, effectiveDate: r.effectiveDate! }, opts);
+  else await emit(c.o, 'revenue.increase_reverted', { ...base, restoredRent: r.currentRent }, opts);
 }
 export async function openTask(c: Ctx, t: Omit<typeof s.manualTask.$inferInsert, 'orgId'>): Promise<void> {
   await c.o.tx.insert(s.manualTask).values({ ...t, orgId: c.o.orgId }).onConflictDoNothing();

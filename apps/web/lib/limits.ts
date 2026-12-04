@@ -9,6 +9,7 @@ const make = () => ({
   metrics: new RateLimiter(10, 60_000),     // failed metrics logins per client address per minute
   rentCheckEmail: new RateLimiter(3, 3_600_000), // rent-check summary emails per client address per hour
   signUp: new RateLimiter(5, 3_600_000),    // business setups per user per hour
+  inbound: new RateLimiter(600, 60_000),     // inbound events per organization per minute
 });
 export const limits = () => (g.__stowlyLimits ??= make());
 

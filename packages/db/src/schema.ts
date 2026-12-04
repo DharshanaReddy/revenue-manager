@@ -136,7 +136,7 @@ export const notice = pgTable('notice', {
   foreignKey({ columns: [t.orgId, t.templateId], foreignColumns: [noticeTemplate.orgId, noticeTemplate.id] })]);
 
 export const manualTask = pgTable('manual_task', {
-  id: id(), orgId: org(), recommendationId: text(), noticeId: text(), kind: text().$type<'apply_rent' | 'restore_rent' | 'mail_notice' | 'fresh_data'>().notNull(),
+  id: id(), orgId: org(), recommendationId: text(), noticeId: text(), kind: text().$type<'apply_rent' | 'restore_rent' | 'mail_notice' | 'fresh_data' | 'review_signal'>().notNull(),
   dedupeKey: text().notNull(), status: text().$type<'open' | 'done' | 'cancelled'>().notNull().default('open'), detail: jsonb(), doneBy: text(), doneAt: at(), createdAt: now(),
 }, t => [unique().on(t.orgId, t.dedupeKey)]);
 

@@ -13,6 +13,7 @@ import type { Role } from './schema.ts';
 export * as s from './schema.ts';
 export * as authTables from './auth-schema.ts';
 export * as chat from './chat-schema.ts';
+export * as ev from './events-schema.ts';
 export type { Role, RecStatus } from './schema.ts';
 
 type AnyDb = PgDatabase<PgQueryResultHKT, typeof schema>;

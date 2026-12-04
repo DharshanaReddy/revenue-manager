@@ -24,7 +24,8 @@
     "build": "npm run build -w @stowly/web",
     "worker": "tsx apps/worker/src/main.ts",
     "typecheck:apps": "tsc --noEmit -p apps/web && tsc --noEmit -p apps/worker",
-    "e2e": "playwright test -c e2e/playwright.config.ts"
+    "e2e": "playwright test -c e2e/playwright.config.ts",
+    "docs:events": "tsx packages/events/scripts/docs.ts"
   },
   "devDependencies": {
     "@playwright/test": "1.65.1",
