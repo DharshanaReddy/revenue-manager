@@ -1,6 +1,6 @@
 import { desc, gte, inArray } from 'drizzle-orm';
 import { s } from '@stowly/db';
-import { analyze, loadSettings, requireRole, runWhatIf, type Ctx } from '@stowly/workflows';
+import { analyze, loadSettings, noticeStyleResults, requireRole, runWhatIf, type Ctx } from '@stowly/workflows';
 import type { Action } from './actions.ts';
 import { Activity, type Part } from './parts.ts';
 import { loadPlan, plural, resolve, sumDelta } from './plan.ts';
@@ -16,6 +16,14 @@ const REASON_TEXT: Record<string, string> = {
 export async function answer(c: Ctx, q: Ask, act: Activity): Promise<Part[]> {
   await requireRole(c, 'viewer');
   switch (q.topic) {
+    case 'notice_styles': {
+      const a = await act.run('Comparing move-outs after plain and value-framed letters', () => noticeStyleResults(c), x => `${x.plain.n + x.value.n} letters`);
+      const pct = (x: number) => `${(x * 100).toFixed(1)}%`;
+      if (a.status === 'not_enough_data') return [{ type: 'text', text: `Not enough data yet: ${a.plain.n} plain and ${a.value.n} value-framed letters have reached 90 days. I need at least 40 of each.` }];
+      const rates = `Move-outs within 90 days: ${pct(a.value.rate)} after value-framed letters, ${pct(a.plain.rate)} after plain (difference ${a.diffPts} points, 90% range ${a.ci90[0]} to ${a.ci90[1]}).`;
+      const head = a.status === 'value_better' ? `Value-framed letters had ${Math.round((a.relativeFewer ?? 0) * 100)}% fewer move-outs.` : a.status === 'plain_better' ? 'Plain letters had fewer move-outs.' : 'No clear difference between the two styles yet.';
+      return [{ type: 'text', text: `${head} ${rates}` }, { type: 'followup', text: 'Reply "use value notices" or "use plain notices" to stop the test and use one style.' }];
+    }
     case 'plan_summary': case 'skips': {
       const plan = await act.run('Checking the latest plan', () => loadPlan(c), p => plural(p.items.length, 'increase'));
       const [run] = await c.o.tx.select().from(s.run).orderBy(desc(s.run.createdAt)).limit(1);

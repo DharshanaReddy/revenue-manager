@@ -61,7 +61,7 @@ export async function loadSettings(c: Ctx): Promise<{ org: Settings; forSite: (s
   const org = SettingsSchema.parse(base);
   return { org, forSite: id => sites.get(id) ?? org };
 }
-const ORG_ONLY = ['enabled', 'mode', 'holdout_pct', 'approval_expiry_days', 'run_schedule', 'notice_days'] as const;
+const ORG_ONLY = ['enabled', 'mode', 'holdout_pct', 'approval_expiry_days', 'run_schedule', 'notice_days', 'notice_style_mode', 'market_line'] as const;
 
 export async function updateSettings(c: Ctx, patch: Partial<Settings>, siteId: string | null = null): Promise<Settings> {
   await requireRole(c, 'owner');

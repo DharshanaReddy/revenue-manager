@@ -7,3 +7,4 @@ export * from './forecast.ts';
 export * from './experiments.ts';
 export * from './rent-check.ts';
 export * from './seasonality.ts';
+export * from './notice-styles.ts';

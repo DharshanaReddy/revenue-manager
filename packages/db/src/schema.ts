@@ -131,6 +131,8 @@ export const notice = pgTable('notice', {
   kind: text().$type<'increase' | 'correction'>().notNull(), batchKey: text().notNull(), channel: text().$type<'email' | 'mail'>().notNull(), body: text().notNull(), subject: text().notNull(),
   status: text().$type<'queued' | 'accepted' | 'bounced' | 'failed' | 'awaiting_mail' | 'mailed' | 'superseded'>().notNull(),
   attempts: integer().notNull().default(0), nextAttemptAt: at(), providerId: text(), lastError: text(), sentAt: at(), createdAt: now(),
+  /** Notice-style experiment (D36): which style, whether it was randomly assigned, and its stratum (site and risk band). */
+  style: text().$type<'plain' | 'value'>().notNull().default('plain'), styleRandomized: boolean().notNull().default(false), styleStratum: text(),
 }, t => [unique().on(t.orgId, t.id), unique().on(t.orgId, t.batchKey),
   foreignKey({ columns: [t.orgId, t.tenantId], foreignColumns: [tenant.orgId, tenant.id] }),
   foreignKey({ columns: [t.orgId, t.templateId], foreignColumns: [noticeTemplate.orgId, noticeTemplate.id] })]);
@@ -143,3 +145,10 @@ export const manualTask = pgTable('manual_task', {
 export const importBatch = pgTable('import_batch', {
   id: id(), orgId: org(), kind: text().notNull(), rows: integer().notNull(), dataAsOf: at().notNull(), by: text('imported_by').notNull(), at: now(),
 });
+
+/** True statements about the facility for value-framed notices. Only the owner writes them; only approved ones are used. */
+export const valuePoint = pgTable('value_point', {
+  id: id(), orgId: org(), text: text().notNull(), position: integer().notNull(), approved: boolean().notNull().default(false),
+  createdBy: text().notNull(), approvedBy: text(), approvedAt: at(), createdAt: now(),
+});
+

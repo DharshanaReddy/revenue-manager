@@ -1,8 +1,9 @@
 import { Fragment } from 'react';
-import { and, eq } from 'drizzle-orm';
+import { and, desc, eq } from 'drizzle-orm';
 import { exponentOf, localDate } from '@stowly/core';
 import { chat, ev, s } from '@stowly/db';
-import { getOrg, loadSettings, siteSeasons } from '@stowly/workflows';
+import { getOrg, loadSettings, siteSeasons, valuePoints } from '@stowly/workflows';
+import { Notices, type NoticeView } from './notices.tsx';
 import { Season, type SeasonView } from './season.tsx';
 import { Badge, Card } from '@/components/ui.tsx';
 import { app } from '@/lib/server.ts';
@@ -33,7 +34,11 @@ export default async function SettingsPage() {
     const hasInbound = (await c.o.tx.select().from(ev.inboundSecret)).length > 0;
     const seasons: Record<string, SeasonView> = {};
     for (const x of (await siteSeasons(c)).values()) seasons[x.siteId] = { siteId: x.siteId, neutral: x.profile.neutral, neutralReason: x.profile.neutralReason, months: x.profile.months, minMonths: x.minMonths, factors: x.profile.factors, high: [...x.high].sort((a, b) => a - b), blackout: x.blackout };
-    return { org, st, sites, pref, m, endpoints, hasInbound, seasons };
+    const juris = sites[0]?.jurisdiction;
+    const [tpl] = juris ? await c.o.tx.select().from(s.noticeTemplate).where(and(eq(s.noticeTemplate.jurisdiction, juris), eq(s.noticeTemplate.kind, 'increase'))).orderBy(desc(s.noticeTemplate.version)).limit(1) : [];
+    const notices: NoticeView = { points: await valuePoints(c), mode: st.notice_style_mode, marketLine: st.market_line,
+      template: juris ? { jurisdiction: juris, subject: tpl?.subject ?? 'About your storage unit', greeting: tpl?.greeting ?? '', closing: tpl?.closing ?? '', requiredWording: tpl?.requiredWording ?? '' } : null };
+    return { org, st, sites, pref, m, endpoints, hasInbound, seasons, notices };
   });
   const links = await db.select().from(chat.channelIdentity).where(and(eq(chat.channelIdentity.userId, d.m.userId), eq(chat.channelIdentity.memberOrgId, d.m.orgId)));
   const isOwner = d.m.role === 'owner', canManage = isOwner || d.m.role === 'manager';
@@ -61,6 +66,7 @@ export default async function SettingsPage() {
           {canManage && <LinkForm />}
         </div>
       </Card>
+      {isOwner && <Card title="Tenant letters"><Notices v={d.notices} /></Card>}
       {isOwner && <Card title="Connections"><Connections endpoints={d.endpoints} types={SUBSCRIBABLE} hasInbound={d.hasInbound} inboundUrl={`${(await app()).baseUrl}/api/events/in/${d.m.orgId}`} /></Card>}
       {isOwner && <Card title="Tenant data requests"><TenantData /></Card>}
       <Card title="Sites">

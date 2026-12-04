@@ -5,6 +5,8 @@ import { lockOrg, s, withOrg, type RootDb } from '@stowly/db';
 import { actorId, getOrg, log, openTask, requireRole, transition, WorkflowError, type Actor, type Ctx, type Rec } from './base.ts';
 import { loadLeases, type LoadedLease } from './runs.ts';
 import { seasonalDate, siteSeasons } from './seasons.ts';
+import { chooseStyle, styleExtras, valuePoints } from './notice-styles.ts';
+import { loadSettings } from './setup.ts';
 
 export interface TenantMailer {
   /** Must not send twice for the same idempotencyKey. Throws on failure. */
@@ -32,12 +34,18 @@ export async function revalidate(c: Ctx, rec: Rec): Promise<Check> {
   return { ok: true, lease: l! };
 }
 
-interface Line { unitLabel: string; currentRent: string; newRent: string; effectiveDate: string; contact: string }
-/** Locked facts come from code; the operator controls greeting, closing and required wording only. */
-export function renderNotice(t: { greeting: string; closing: string; requiredWording: string }, lines: Line[]): string {
-  const facts = [...lines].sort((a, b) => a.unitLabel.localeCompare(b.unitLabel, 'en', { numeric: true })).map(l => `${l.unitLabel}\n  Current rent: ${l.currentRent} per month\n  New rent: ${l.newRent} per month\n  Effective date: ${l.effectiveDate}`).join('\n\n');
+export interface Line { unitLabel: string; currentRent: string; newRent: string; effectiveDate: string; contact: string; marketLine?: string | null }
+/**
+ * Locked parts come from code and are always present: each unit's current rent, new rent and effective date,
+ * the contact details, and the operator's required wording. The operator edits only greeting and closing.
+ * Value-framed adds the owner's approved value points and, per unit, the market line when it is true.
+ */
+export function renderNotice(t: { greeting: string; closing: string; requiredWording: string }, lines: Line[], value?: { points: string[] }): string {
+  const facts = [...lines].sort((a, b) => a.unitLabel.localeCompare(b.unitLabel, 'en', { numeric: true }))
+    .map(l => `${l.unitLabel}\n  Current rent: ${l.currentRent} per month\n  New rent: ${l.newRent} per month\n  Effective date: ${l.effectiveDate}${value && l.marketLine ? `\n  ${l.marketLine}` : ''}`).join('\n\n');
   const contacts = [...new Set(lines.map(l => l.contact))].join('\n');
-  return [t.greeting, facts, t.requiredWording, `Questions? Contact us:\n${contacts}`, t.closing].filter(x => x.trim()).join('\n\n');
+  const points = value?.points.length ? `A reminder of what you get with us:\n${value.points.map(p => `• ${p}`).join('\n')}` : '';
+  return [t.greeting, facts, points, t.requiredWording, `Questions? Contact us:\n${contacts}`, t.closing].filter(x => x.trim()).join('\n\n');
 }
 /** Standard PDF font: Western characters only. Throws on anything else rather than printing wrong characters. */
 export async function noticePdf(n: { subject: string; body: string }): Promise<Uint8Array> {
@@ -72,7 +80,11 @@ async function noticeLine(c: Ctx, rec: Rec, eff: string): Promise<Line> {
   const [site] = await c.o.tx.select().from(s.site).where(eq(s.site.id, rec.siteId));
   const f = (n: number) => formatMoney(n, org.currency, org.locale);
   const date = new Intl.DateTimeFormat(org.locale, { dateStyle: 'long', timeZone: 'UTC' }).format(new Date(`${eff}T00:00:00Z`));
-  return { unitLabel: `${unit!.label}, ${site!.name}`, currentRent: f(rec.currentRent), newRent: f(rec.proposedRent), effectiveDate: date, contact: `${site!.name}: ${site!.contact}` };
+  // The market line is only ever true: shown when today's price for new customers is above the tenant's new rent.
+  const [type] = await c.o.tx.select().from(s.unitType).where(eq(s.unitType.id, unit!.unitTypeId));
+  const st = (await loadSettings(c)).forSite(rec.siteId);
+  const marketLine = st.market_line && type?.streetRate && type.streetRate > rec.proposedRent ? `New customers currently pay ${f(type.streetRate)} per month for the same size of unit.` : null;
+  return { unitLabel: `${unit!.label}, ${site!.name}`, currentRent: f(rec.currentRent), newRent: f(rec.proposedRent), effectiveDate: date, contact: `${site!.name}: ${site!.contact}`, marketLine };
 }
 /** Calendar days allowed between generating a letter and posting it. */
 export const MAIL_SLACK_DAYS = 5;
@@ -119,7 +131,8 @@ async function queueDue(c: Ctx): Promise<void> {
     }
     const mail = !tenant!.email || sites.some(x => x.requiresMail);
     const batchKey = `increase:${key}:${earlier.length}`;
-    const [n] = await c.o.tx.insert(s.notice).values({ orgId: c.o.orgId, runId: first.runId, siteId: first.siteId, tenantId: first.tenantId, templateId: t.id, kind: 'increase', batchKey, channel: mail ? 'mail' : 'email', subject: t.subject, body: '', status: mail ? 'awaiting_mail' : 'queued', createdAt: c.now }).returning();
+    const sty = await chooseStyle(c, ready.map(x => x.rec));
+    const [n] = await c.o.tx.insert(s.notice).values({ orgId: c.o.orgId, runId: first.runId, siteId: first.siteId, tenantId: first.tenantId, templateId: t.id, kind: 'increase', batchKey, channel: mail ? 'mail' : 'email', subject: t.subject, body: '', status: mail ? 'awaiting_mail' : 'queued', ...sty, createdAt: c.now }).returning();
     for (const { rec } of ready) await c.o.tx.update(s.recommendation).set({ noticeId: n!.id }).where(eq(s.recommendation.id, rec.id));
     if (mail) {
       const lines: Line[] = [];
@@ -129,7 +142,7 @@ async function queueDue(c: Ctx): Promise<void> {
         await transition(c, rec, 'awaiting_mail_confirmation', { effectiveDate: eff });
         lines.push(await noticeLine(c, rec, eff));
       }
-      await c.o.tx.update(s.notice).set({ body: renderNotice(t, lines) }).where(eq(s.notice.id, n!.id));
+      await c.o.tx.update(s.notice).set({ body: renderNotice(t, lines, await styleExtras(c, sty.style)) }).where(eq(s.notice.id, n!.id));
       await openTask(c, { kind: 'mail_notice', noticeId: n!.id, dedupeKey: `mail:${n!.id}` });
     }
   }
@@ -186,7 +199,7 @@ async function claimNotice(c: Ctx, id: string) {
     if (waiting) return null;
     if (!lines.length) { await c.o.tx.update(s.notice).set({ status: 'superseded' }).where(eq(s.notice.id, id)); return null; }
     const [t] = await c.o.tx.select().from(s.noticeTemplate).where(eq(s.noticeTemplate.id, n.templateId));
-    body = renderNotice(t!, lines);
+    body = renderNotice(t!, lines, await styleExtras(c, n.style));
     key = `${n.batchKey}:${Object.values(effective).sort().join(',')}`;
   }
   if (!tenant!.email) { await c.o.tx.update(s.notice).set({ status: 'failed', lastError: 'NO_EMAIL' }).where(eq(s.notice.id, id)); return null; }
@@ -259,4 +272,17 @@ export async function queueCorrection(c: Ctx, rec: Rec): Promise<void> {
   const mail = !tenant!.email || site!.requiresMail;
   const [n] = await c.o.tx.insert(s.notice).values({ orgId: c.o.orgId, runId: rec.runId, siteId: rec.siteId, tenantId: rec.tenantId, templateId: t.id, kind: 'correction', batchKey: `correction:${rec.id}`, channel: mail ? 'mail' : 'email', subject: t.subject, body, status: mail ? 'awaiting_mail' : 'queued', createdAt: c.now }).onConflictDoNothing().returning();
   if (n && mail) await openTask(c, { kind: 'mail_notice', noticeId: n.id, dedupeKey: `mail:${n.id}` });
+}
+
+/**
+ * Preview of a draft template with a real increase from the latest plan, in both styles.
+ * Null when there is no increase to show yet. Nothing is saved or sent.
+ */
+export async function previewNotice(c: Ctx, draft: { greeting: string; closing: string; requiredWording: string }): Promise<{ plain: string; value: string; unit: string } | null> {
+  await requireRole(c, 'viewer');
+  const [rec] = await c.o.tx.select({ r: s.recommendation }).from(s.recommendation).innerJoin(s.run, eq(s.run.id, s.recommendation.runId)).orderBy(desc(s.run.createdAt), asc(s.recommendation.id)).limit(1);
+  if (!rec) return null;
+  const line = await noticeLine(c, rec.r, rec.r.effectiveDate ?? localDate(c.now, 'UTC'));
+  if (!rec.r.effectiveDate) line.effectiveDate = '(set when the notice is sent)';
+  return { unit: line.unitLabel, plain: renderNotice(draft, [line]), value: renderNotice(draft, [line], { points: (await valuePoints(c)).map(p => p.text) }) };
 }

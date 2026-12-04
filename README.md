@@ -2,7 +2,7 @@
 
 AI Revenue Manager for self-storage operators. See [PLAN.md](PLAN.md) for approved decisions.
 
-**Status: Phase 1 complete (steps 1-15), waiting at the Phase 1 checkpoint. See [RUNBOOK.md](RUNBOOK.md) for running and operating it.**
+**Status: Phases 1 and 1B complete, waiting at the Phase 1B checkpoint. See [RUNBOOK.md](RUNBOOK.md) for running and operating it, and [docs/events.md](docs/events.md) for partner integrations.**
 
 ## Run
 
@@ -50,6 +50,14 @@ Message -> exact-command parser (no LLM) or Claude with a closed schema -> refer
     npm run eval:intents -- --live  # calls Claude for the other 24 messages; costs money
 
 The LLM runs on claude-opus-5-5 at low effort with Anthropic's automatic refusal fallback (beta). Set ANTHROPIC_API_KEY to use it; without it everything still works through exact commands and templates.
+
+## Phase 1B
+
+- **Free rent check** at `/rent-check`: public, no sign-up. CSV or Excel is read and checked in the browser (a Web Worker); the file is never uploaded, and name, email, phone and address columns are ignored. Same pricing engine, Balanced preset. PDF summary, an opt-in "keep these rows" for import after sign-up (no personal details), and an optional summary email.
+- **Sign-up and setup:** create an account, confirm email, set up two-step sign-in, add the business and first site (shadow mode), and import the kept rent-check rows. Billing day and arrears are asked, not guessed.
+- **Events:** a transactional outbox; signed outgoing webhooks with retries and dead letters; signed incoming webhooks for tenant signals (arrears, move-out request, complaint). Settings → Connections. Schemas in docs/events.md (`npm run docs:events`).
+- **Seasonal timing:** each site's move-out profile from its own history; increases avoid high and owner-chosen months by starting later (up to 45 days) or waiting for a later plan. The forecast uses the month's factor.
+- **Better letters:** owner-approved value points (AI can only tidy the owner's own words), a market line shown only when true, locked rents/dates/contacts, preview with a real increase, and a Plain vs Value-framed test with results at 90 days (Settings → Tenant letters; Results).
 
 ## Weekly report, privacy and monitoring
 

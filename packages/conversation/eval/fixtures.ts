@@ -66,6 +66,13 @@ export const FIXTURES: Fixture[] = [
   { text: 'what is the weather tomorrow', want: { type: 'unknown' } },
   { text: 'tell me about 214 and 215', want: { type: 'show_details', refs: A(['214', '215']) } },
   { text: 'yes to the first plan you sent last week', want: { type: 'confirm' }, note: 'replying to an old message: code checks the plan is current' },
+  // Notice styles (1B)
+  { text: 'use value notices', want: { type: 'set_notice_style', style: 'value' }, det: true },
+  { text: 'Use plain letters for everyone', want: { type: 'set_notice_style', style: 'plain' }, det: true },
+  { text: 'restart the notice test', want: { type: 'set_notice_style', style: 'experiment' }, det: true },
+  { text: 'notice test results', want: { type: 'ask_question', topic: 'notice_styles', refs: [] }, det: true },
+  { text: 'are the nicer letters actually keeping people?', want: { type: 'ask_question', topic: 'notice_styles', refs: [] } },
+  { text: 'just send the friendly version of the letter to everyone from now on', want: { type: 'set_notice_style', style: 'value' } },
 ];
 
 /** Same action, ignoring the order of references and how they were capitalised. */

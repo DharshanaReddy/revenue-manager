@@ -46,6 +46,10 @@ export const SettingsSchema = z.strictObject({
   seasonal_min_history_months: z.number().int().min(12).max(120).default(24),
   /** Months (1-12) never to start an increase in, e.g. student move-out season. Usually set per site. */
   blackout_months: z.array(z.number().int().min(1).max(12)).max(12).default([]),
+  /** Notice styles (D36): test Plain against Value-framed, or use one. The test needs approved value points. */
+  notice_style_mode: z.enum(['experiment', 'plain', 'value']).default('experiment'),
+  /** In value-framed notices: "New customers currently pay ..." when, and only when, it is true. */
+  market_line: z.boolean().default(true),
 });
 export type Settings = z.infer<typeof SettingsSchema>;
 export const defaultSettings = (): Settings => SettingsSchema.parse({});

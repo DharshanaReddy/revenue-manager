@@ -514,3 +514,56 @@ describe('seasonal timing', () => {
     expect((await recs())[0]!.reasonCodes).not.toContain('SEASONAL_SHIFT');
   });
 });
+
+describe('better notices', () => {
+  const body = () => mailer.sent.map(m => m.body);
+  it('locked parts are always there, even with empty editable wording', async () => {
+    const t = W.renderNotice({ greeting: '', closing: '', requiredWording: '' }, [{ unitLabel: 'Unit 1, Site A', currentRent: '£95', newRent: '£104', effectiveDate: '1 August 2026', contact: 'Site A: call us' }]);
+    expect(t).toContain('Current rent: £95 per month');
+    expect(t).toContain('New rent: £104 per month');
+    expect(t).toContain('Effective date: 1 August 2026');
+    expect(t).toContain('Site A: call us');
+  });
+  it('without approved value points every letter is plain and nothing is tested', async () => {
+    await setup({ n: 2 });
+    await run(START, c => W.saveValuePoints(c, ['24/7 CCTV', 'On-site manager']));
+    await noticed();
+    const ns = await run(SEND, c => c.o.tx.select().from(s.notice));
+    expect(ns.every(n => n.style === 'plain' && !n.styleRandomized)).toBe(true);
+    expect(body().join()).not.toContain('CCTV');
+  });
+  it('with approved points: a balanced, seeded 50/50 split; value letters show the points and a true market line', async () => {
+    await setup({ n: 8 });
+    await run(START, async c => { await W.saveValuePoints(c, ['24/7 CCTV', 'On-site manager on weekdays']); await W.approveValuePoints(c); });
+    await noticed();
+    const ns = await run(SEND, c => c.o.tx.select().from(s.notice));
+    expect(ns.every(n => n.styleRandomized)).toBe(true);
+    expect(ns.filter(n => n.style === 'value')).toHaveLength(4);
+    const value = mailer.sent.filter(m => m.body.includes('A reminder of what you get with us'));
+    expect(value).toHaveLength(4);
+    expect(value[0]!.body).toContain('• 24/7 CCTV');
+    expect(value[0]!.body).toContain('New customers currently pay £129 per month for the same size of unit.');
+    expect(mailer.sent.filter(m => !m.body.includes('CCTV')).every(m => !m.body.includes('New customers'))).toBe(true);
+    // Stored on the notice, so a retry never changes a tenant's style.
+    expect(new Set(ns.map(n => n.styleStratum)).size).toBe(1);
+  });
+  it('the market line is hidden when it is not true', async () => {
+    await setup({ n: 1 });
+    await run(START, async c => { await W.saveValuePoints(c, ['24/7 CCTV', 'On-site manager']); await W.approveValuePoints(c); await W.setNoticeStyleMode(c, 'value'); });
+    await start(); await approveAll();
+    // Street rate drops to the new rent before the letter goes.
+    await run(START, c => c.o.tx.update(s.unitType).set({ streetRate: 10400 }));
+    await W.sendDueNotices(db, org, mailer, SEND);
+    expect(body()[0]).toContain('• 24/7 CCTV');
+    expect(body()[0]).not.toContain('New customers');
+  });
+  it('editing value points needs approving again; only owners manage them', async () => {
+    await setup({ n: 1 });
+    await run(START, async c => { await W.saveValuePoints(c, ['24/7 CCTV', 'On-site manager']); await W.approveValuePoints(c); });
+    await run(START, c => W.saveValuePoints(c, ['24/7 CCTV', 'Free parking']));
+    expect((await run(START, c => W.valuePoints(c))).every(p => !p.approved)).toBe(true);
+    expect(await code(run(START, c => W.setNoticeStyleMode(c, 'value')))).toBe('NOT_READY');
+    expect(await code(run(START, c => W.saveValuePoints(c, ['x y z', 'a b c']), { kind: 'user', userId: 'manager' }))).toBe('FORBIDDEN');
+    expect(await code(run(START, c => W.saveValuePoints(c, ['Only £5 parking', 'CCTV'])))).toBe('INVALID');
+  });
+});

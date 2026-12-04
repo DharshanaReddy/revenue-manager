@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 /** The closed set of things a chat message can ask for. Nothing outside this schema can happen. */
 const refs = z.array(z.string().min(1).max(60)).max(50);
-export const TOPICS = ['plan_summary', 'why_unit', 'earned', 'proven_lift', 'what_if_cap', 'settings', 'skips'] as const;
+export const TOPICS = ['plan_summary', 'why_unit', 'earned', 'proven_lift', 'what_if_cap', 'settings', 'skips', 'notice_styles'] as const;
 export const ActionSchema = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('approve_all') }),
   z.strictObject({ type: z.literal('approve'), refs }),
@@ -12,6 +12,7 @@ export const ActionSchema = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('set_cap'), pct: z.number().min(0.5).max(50) }),
   z.strictObject({ type: z.literal('show_details'), refs }),
   z.strictObject({ type: z.literal('ask_question'), topic: z.enum(TOPICS), refs, pct: z.number().min(0.5).max(50).optional(), period: z.enum(['last_month', 'last_quarter', 'all_time']).optional() }),
+  z.strictObject({ type: z.literal('set_notice_style'), style: z.enum(['experiment', 'plain', 'value']) }),
   z.strictObject({ type: z.literal('pause') }),
   z.strictObject({ type: z.literal('resume') }),
   z.strictObject({ type: z.literal('revert'), refs }),
@@ -56,6 +57,9 @@ export function parseCommand(raw: string): Action | null {
   if ((m = /^cap (?:everything |increases |all increases |it )?(?:at |to )?(\d{1,2}(?:\.\d{1,2})?)\s?%$/.exec(t))) return { type: 'set_cap', pct: Number(m[1]) };
   if ((m = /^what if (?:i |we )?cap (?:increases |it )?(?:at |to )?(\d{1,2}(?:\.\d{1,2})?)\s?%$/.exec(t))) return { type: 'ask_question', topic: 'what_if_cap', refs: [], pct: Number(m[1]) };
   if ((m = /^why (?:did you suggest raising |raise |raising )?(?:unit )?(\d{1,5}[a-z]?)$/.exec(t))) return { type: 'ask_question', topic: 'why_unit', refs: [m[1]!] };
+  if ((m = /^use (value[- ]framed|value|plain) (?:notices|letters)(?: for everyone)?$/.exec(t))) return { type: 'set_notice_style', style: m[1] === 'plain' ? 'plain' : 'value' };
+  if (/^(?:restart|keep running|resume|start) the (?:notice|letter) (?:test|experiment)$/.test(t)) return { type: 'set_notice_style', style: 'experiment' };
+  if (/^(?:notice|letter) (?:test|experiment|style) results?$/.test(t)) return { type: 'ask_question', topic: 'notice_styles', refs: [] };
   return null;
 }
 

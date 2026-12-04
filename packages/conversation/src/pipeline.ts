@@ -3,7 +3,7 @@ import { checkEdit } from '@stowly/core';
 import { chat, s, withOrg, type OrgDb, type RootDb } from '@stowly/db';
 import { isLlmUnavailable, loadPrompt, redact, type Llm } from '@stowly/assistant';
 import type { StorageConnector } from '@stowly/connectors';
-import { approve, editAmount, getOrg, isWorkflowError, loadSettings, pause, reject, requireRole, resume, revert, runWhatIf, startRun, updateSettings, WorkflowError, type Ctx } from '@stowly/workflows';
+import { approve, editAmount, getOrg, isWorkflowError, loadSettings, pause, reject, requireRole, resume, revert, runWhatIf, setNoticeStyleMode, startRun, updateSettings, WorkflowError, type Ctx } from '@stowly/workflows';
 import { BUTTON, IntentEnvelope, parseCommand, type Action } from './actions.ts';
 import { Activity, toPlainText, type Part } from './parts.ts';
 import { answer } from './questions.ts';
@@ -21,6 +21,7 @@ type Exec =
   | { kind: 'decide'; approve: string[]; reject: string[] }
   | { kind: 'edit'; id: string; newRent: number }
   | { kind: 'set_cap'; pct: number }
+  | { kind: 'notice_style'; style: 'experiment' | 'plain' | 'value' }
   | { kind: 'resume' }
   | { kind: 'revert'; ids: string[] };
 
@@ -105,7 +106,7 @@ async function attempt(c: Ctx, fn: (c: Ctx) => Promise<Part[]>): Promise<Part[]>
 }
 
 async function ask(c: Ctx, exec: Exec, summary: string, runId: string | null, lines: string[] = []): Promise<Decision> {
-  try { await requireRole(c, exec.kind === 'set_cap' ? 'owner' : 'manager'); } catch (e) { return say(text(friendly(e))); }
+  try { await requireRole(c, exec.kind === 'set_cap' || exec.kind === 'notice_style' ? 'owner' : 'manager'); } catch (e) { return say(text(friendly(e))); }
   // A new request replaces any older one waiting from this person.
   await c.o.tx.update(chat.pendingConfirmation).set({ usedAt: c.now, outcome: 'replaced' }).where(and(eq(chat.pendingConfirmation.userId, userOf(c)), isNull(chat.pendingConfirmation.usedAt)));
   const [p] = await c.o.tx.insert(chat.pendingConfirmation).values({ orgId: c.o.orgId, userId: userOf(c), action: exec, summary, runId, expiresAt: new Date(c.now.getTime() + CONFIRM_TTL_MS), createdAt: c.now }).returning();
@@ -185,6 +186,10 @@ async function decide(c: Ctx, a: Action, d: Deps): Promise<Decision> {
       const top = [...items].sort((x, y) => y.rec.delta - x.rec.delta).slice(0, 5);
       return withChips([text(top.map(i => i.rec.explanation).join('\n')), ...(items.length > 5 ? [{ type: 'link' as const, label: `All ${items.length}`, path: '/inbox' }] : [])]);
     }
+    case 'set_notice_style': {
+      const what = a.style === 'experiment' ? 'Keep testing plain against value-framed letters' : a.style === 'value' ? 'Stop the letter test and send value-framed letters to everyone' : 'Stop the letter test and send plain letters to everyone';
+      return ask(c, { kind: 'notice_style', style: a.style }, `${what}?`, null, ['Letters already sent are not changed']);
+    }
     case 'ask_question': return withChips(await answer(c, a, act).then(p => p, e => [text(friendly(e))]));
     case 'unknown': return say(text(HELP));
   }
@@ -227,6 +232,10 @@ async function confirm(c: Ctx, d: Deps): Promise<Decision> {
         const run = await startRun(cc, 'manual');
         const [n] = await cc.o.tx.select().from(s.run).where(eq(s.run.id, run.runId));
         return [{ type: 'result', label: `Cap set to ${x.pct}%` }, { type: 'result', label: `New plan: ${plural(n!.forecast.count, 'increase')}` }, { type: 'followup', text: 'Reply DETAILS to see it, or APPROVE ALL.' }];
+      }
+      case 'notice_style': {
+        await setNoticeStyleMode(cc, x.style);
+        return [{ type: 'result', label: x.style === 'experiment' ? 'Letter test running' : `Using ${x.style === 'value' ? 'value-framed' : 'plain'} letters for everyone` }];
       }
       case 'resume': {
         const r = await resume(cc, 'keep');

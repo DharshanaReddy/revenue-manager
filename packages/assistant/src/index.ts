@@ -14,3 +14,4 @@ export function redact(text: string, known: { names: string[]; emails: string[] 
   for (const e of known.emails) out = out.split(e).join('[email]');
   return out;
 }
+export * from './value-points.ts';

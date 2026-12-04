@@ -40,6 +40,12 @@ Every 5 minutes, for each organization (each step is safe to repeat):
 
 Daily at 03:15 UTC, also: record outcomes at 90 and 180 days, calibrate move-out estimates once there is enough data, and queue "proven lift" news.
 
+## Webhooks
+
+- Webhook signing secrets are stored encrypted with a key derived from `AUTH_SECRET`. **Changing `AUTH_SECRET` breaks every saved webhook secret**: owners must re-create connections and the incoming secret.
+- Outgoing deliveries only go to https addresses on the public internet, checked when saved and again before every send. Failed deliveries retry for about two days, then show as failed in Settings → Connections with a Retry button.
+- Incoming events: `POST /api/events/in/<organization id>`, signed; see docs/events.md. Refusals are logged as `inbound_event.refused` with the reason.
+
 ## Monitoring
 
 Logs are JSON lines with IDs, codes and counts only. Personal fields are dropped by the logger whatever code passes in. Search by `event`.
