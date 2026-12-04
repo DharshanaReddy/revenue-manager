@@ -267,3 +267,19 @@ Main risks: date and notice logic, isolation, intent accuracy, and overstating e
 **D37. Seasonal timing.** An effective date in a high move-out month moves later only (so the notice period still holds), to the first billing date after that month, if that is within 45 days. Otherwise the increase is deferred to a later plan with reason `SEASONAL_DEFER`. Neutral profile under 24 months of history.
 
 **D38. Minimal onboarding.** Needed for the rent check's opt-in import: sign up, confirm email, two-step sign-in, name the business and first site, import (shadow mode). Notice periods and wording are confirmed later in Settings before leaving shadow mode, as now.
+
+---
+
+## 9. Phase 2 decisions (approved 4 Dec 2026)
+
+**D39. Street-rate changes need approval** *(owner's choice)*. A weekly plan of street-rate suggestions per unit type per site waits for a yes in chat or the dashboard, like rent increases. Applied through the connector when it can write street rates, otherwise as a manual task.
+
+**D40. Street-rate guardrails.** At most **3% per week** by default *(owner's choice)*, plus a minimum and maximum per unit type. Until the owner sets them, the limits are ±15% of the rate when street-rate pricing was switched on (stored, so they don't drift). Signals: occupancy and its 4-week trend, average days vacant, and enquiry volume where it exists (from `sales.enquiry_volume` events). The rule is a documented heuristic, like the rent engine, not research. Effects are reported as before/after comparisons with matched unit types, labelled "a comparison, not proof of cause".
+
+**D41. Occupancy history.** Occupancy per unit type is snapshotted at every import and daily, and each unit records when its status last changed, so trends and days vacant come from stored data only.
+
+**D42. Retention offers: the owner confirms first** *(owner's choice)*. Offers are off until the owner configures them, and only go to medium- and high-risk tenants. Two kinds: a smaller increase for prepaying N months, and moving to a cheaper vacant size. Both are priced by the engine within the guardrails. A tenant accepts through a signed link; that creates a task. The original increase stands until the owner confirms the prepayment was taken or the move arranged; then the smaller increase replaces it, or the original is cancelled for a move, with a confirmation letter. Measured against similar tenants who weren't offered one.
+
+**D43. Unit-mix advice is suggestions only**, sent monthly with "Interested / Not now / Show the numbers". Never acted on automatically.
+
+**D44. SMS and WhatsApp voice notes** are built against fakes. Transcription needs a speech-to-text provider that isn't chosen yet; the code takes a transcriber interface and nothing is transcribed without one. Transcribed text goes through the same parser and confirmations as typed text.
