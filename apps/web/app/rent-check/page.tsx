@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import { PRODUCT } from '@stowly/config';
 import { RentCheck } from './rent-check.tsx';
 
-export const metadata: Metadata = { title: `Free rent check · ${PRODUCT.name}`, robots: { index: true, follow: true } };
+export const metadata: Metadata = { title: 'Free rent check', description: 'See how much rent you could add within sensible limits. Runs in your browser; your file is never uploaded.', robots: { index: true, follow: true } };
 
 /** Public, no sign-up. All parsing and calculation happens in the visitor's browser. */
 export default function RentCheckPage() {

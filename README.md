@@ -2,7 +2,7 @@
 
 AI Revenue Manager for self-storage operators. See [PLAN.md](PLAN.md) for approved decisions.
 
-**Status: Phases 1 and 1B complete, waiting at the Phase 1B checkpoint. See [RUNBOOK.md](RUNBOOK.md) for running and operating it, and [docs/events.md](docs/events.md) for partner integrations.**
+**Status: Phases 1 and 1B and the marketing site complete, waiting at the marketing-site checkpoint. See [RUNBOOK.md](RUNBOOK.md) for running and operating it, and [docs/events.md](docs/events.md) for partner integrations.**
 
 ## Run
 
@@ -58,6 +58,16 @@ The LLM runs on claude-opus-5-5 at low effort with Anthropic's automatic refusal
 - **Events:** a transactional outbox; signed outgoing webhooks with retries and dead letters; signed incoming webhooks for tenant signals (arrears, move-out request, complaint). Settings → Connections. Schemas in docs/events.md (`npm run docs:events`).
 - **Seasonal timing:** each site's move-out profile from its own history; increases avoid high and owner-chosen months by starting later (up to 45 days) or waiting for a later plan. The forecast uses the month's factor.
 - **Better letters:** owner-approved value points (AI can only tidy the owner's own words), a market line shown only when true, locked rents/dates/contacts, preview with a real increase, and a Plain vs Value-framed test with results at 90 days (Settings → Tenant letters; Results).
+
+## Marketing site
+
+`/` is the public landing page (the app itself starts at `/chat`). It has the hero and free-rent-check call to action, the "Meet your AI employees" demo built from the real chat components (scripts in `apps/web/app/(marketing)/demo-scripts.ts`, one per employee; it respects reduced motion), how it works, what-if, proven lift, control, data, a rent-check sample calculated from the built-in example, team hand-offs, seasonal timing, letters, and FAQs. SEO metadata, Open Graph image, `sitemap.xml` and `robots.txt` (the app and links are kept out of search).
+
+Placeholders to replace (no stats, logos or testimonials were invented):
+- `TODO: real booking link` for "Book a demo" (currently a placeholder mailto)
+- `TODO: real stat once customers have 90-day results` in the proven-lift section
+- `TODO: company details, privacy policy and terms links` in the footer
+- The what-if panel on the page uses made-up example numbers, labeled as such.
 
 ## Weekly report, privacy and monitoring
 
