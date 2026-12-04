@@ -34,6 +34,7 @@ export function createAuth(db: RootDb, o: AuthOptions) {
       enabled: o.rateLimit ?? true, window: 60, max: 100,
       customRules: {
         '/sign-in/email': { window: 60, max: 5 },
+        '/sign-up/email': { window: 600, max: 5 },
         '/two-factor/verify-totp': { window: 300, max: 5 },
         '/two-factor/verify-backup-code': { window: 300, max: 5 },
         '/two-factor/enable': { window: 300, max: 5 },

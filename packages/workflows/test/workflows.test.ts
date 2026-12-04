@@ -442,3 +442,36 @@ describe('tenant data', () => {
     expect(await code(run(SEND, c => W.eraseTenant(c, t!.id), { kind: 'user', userId: 'manager' }))).toBe('FORBIDDEN');
   });
 });
+
+describe('self-serve setup and the rent-check import', () => {
+  const B: W.NewBusiness = { name: 'New Co', currency: 'GBP', locale: 'en-GB', siteName: 'High St', address: '1 High St', timeZone: 'Europe/London', jurisdiction: 'GB', contact: '01234 567890' };
+  const row = (unit: string, o: Partial<import('@stowly/core').KeptRow> = {}): import('@stowly/core').KeptRow => ({ unit, type: '10×10', rent: 9500, street: 12900, moveIn: '2022-01-15', lastIncrease: null, vacant: false, delinquent: null, ...o });
+  it('creates a business in shadow mode, imports kept rows, and makes a shadow plan with no invented data', async () => {
+    ({ db, close } = await openTestDb());
+    await db.insert(s.appUser).values({ id: 'owner', email: 'owner@example.test' });
+    org = await W.createBusiness(db, 'owner', B, START);
+    const rows = [row('1'), row('2', { lastIncrease: '2026-03-01' }), row('3', { moveIn: '2022-01-31' }), row('4', { street: 13900 }), row('5', { vacant: true, rent: null, moveIn: null })];
+    expect(await run(START, c => W.importRentCheck(c, { rows, billing: 'move_in', arrears: 'none' }))).toEqual({ units: 5, leases: 4 });
+    const st = await run(START, c => W.loadSettings(c));
+    expect(st.org).toMatchObject({ enabled: true, mode: 'shadow' });
+    const ls = await run(START, c => c.o.tx.select().from(s.lease));
+    expect(ls.map(l => [l.externalId, l.billingDay, l.delinquent]).sort()).toEqual([['rc-1', 15, false], ['rc-2', 15, false], ['rc-3', 31, false], ['rc-4', 15, false]]);
+    expect((await run(START, c => c.o.tx.select().from(s.unitType)))[0]!.streetRate).toBe(12900);
+    const t = await run(START, c => c.o.tx.select().from(s.tenant));
+    expect(t.every(x => x.name === '(name not imported)' && x.email === null)).toBe(true);
+    await start();
+    const r = await recs();
+    expect(r.every(x => x.status === 'draft')).toBe(true);
+    expect(r.map(x => x.leaseId).length).toBe(3); // unit 2 was raised in March, so it waits
+  });
+  it('unknown billing days and arrears are left unknown, so those tenants are skipped, not guessed', async () => {
+    ({ db, close } = await openTestDb());
+    await db.insert(s.appUser).values({ id: 'owner', email: 'owner@example.test' });
+    org = await W.createBusiness(db, 'owner', B, START);
+    await run(START, c => W.importRentCheck(c, { rows: [row('1'), row('2'), row('3'), row('4'), row('5', { vacant: true, rent: null })], billing: 'unknown', arrears: 'unsure' }));
+    await start();
+    expect(await recs()).toEqual([]);
+    expect(await code(run(START, c => W.importRentCheck(c, { rows: [row('1'), row('1')], billing: 'first', arrears: 'none' })))).toBe('INVALID');
+  });
+});
+

@@ -7,7 +7,8 @@ export interface LeaseRow {
   moveInDate: string | null; moveOutDate: string | null; currentRent: number | null; billingDay: number | null; status: 'active' | 'ended';
   onPromo: boolean; promoEndDate: string | null; delinquent: boolean | null; latePaymentLast6m: boolean | null;
 }
-export interface RateRow { siteId: string; leaseId: string; oldRent: number; newRent: number; effectiveDate: string }
+/** oldRent null: the date of an increase is known but the previous rent is not (it is never estimated). */
+export interface RateRow { siteId: string; leaseId: string; oldRent: number | null; newRent: number; effectiveDate: string }
 export interface Capabilities { canWriteTenantRent: boolean; canWriteStreetRate: boolean }
 
 export interface StorageConnector {

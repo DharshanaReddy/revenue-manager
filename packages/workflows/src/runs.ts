@@ -28,7 +28,7 @@ export async function loadLeases(c: Ctx, opts: { ignoreRecId?: string; leaseId?:
   }
   const unitById = new Map(units.map(u => [u.id, u]));
   const hist = new Map<string, string[]>();
-  for (const h of await tx.select().from(s.rateHistory)) if (h.newRent > h.oldRent) hist.set(h.leaseId, [...(hist.get(h.leaseId) ?? []), h.effectiveDate]);
+  for (const h of await tx.select().from(s.rateHistory)) if (h.oldRent === null || h.newRent > h.oldRent) hist.set(h.leaseId, [...(hist.get(h.leaseId) ?? []), h.effectiveDate]);
   const pending = new Set((await tx.select().from(s.recommendation).where(inArray(s.recommendation.status, LIVE))).filter(r => r.id !== opts.ignoreRecId).map(r => r.leaseId));
   const controls = (await tx.select().from(s.holdoutAssignment).where(eq(s.holdoutAssignment.group, 'control')));
   const leases = opts.leaseId ? await tx.select().from(s.lease).where(eq(s.lease.id, opts.leaseId)) : await tx.select().from(s.lease);

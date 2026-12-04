@@ -9,3 +9,4 @@ export * from './outcomes.ts';
 export * from './demo.ts';
 export * from './report.ts';
 export * from './privacy.ts';
+export * from './onboarding.ts';

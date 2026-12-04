@@ -20,7 +20,7 @@ export async function requireMember(): Promise<Member> {
   if (!v) redirect('/sign-in');
   if (!v.twoFactor) redirect('/setup-2fa');
   const m = v.memberships[0];
-  if (!m) redirect('/no-access');
+  if (!m) redirect('/welcome');
   return { userId: v.userId, email: v.email, name: v.name, orgId: m.orgId, role: m.role };
 }
 

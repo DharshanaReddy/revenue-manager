@@ -70,7 +70,7 @@ export const lease = pgTable('lease', {
   foreignKey({ columns: [t.orgId, t.tenantId], foreignColumns: [tenant.orgId, tenant.id] })]);
 
 export const rateHistory = pgTable('rate_history', {
-  id: id(), orgId: org(), leaseId: text().notNull(), oldRent: money().notNull(), newRent: money().notNull(), effectiveDate: day().notNull(),
+  id: id(), orgId: org(), leaseId: text().notNull(), oldRent: money(), newRent: money().notNull(), effectiveDate: day().notNull(),
   source: text().$type<'imported' | 'this_product' | 'manual'>().notNull(), createdAt: now(),
 }, t => [unique().on(t.orgId, t.leaseId, t.effectiveDate, t.newRent), foreignKey({ columns: [t.orgId, t.leaseId], foreignColumns: [lease.orgId, lease.id] })]);
 
