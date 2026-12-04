@@ -36,6 +36,11 @@ export interface LeaseInput {
   promoEndDate: IsoDate | null; onPromo: boolean;
   increaseDates: IsoDate[]; increasePending: boolean; held: boolean;
   occupied: number; rentable: number; siteDataStale: boolean;
+  /**
+   * Only the public rent check sets this, for files without vacant units: occupancy is then unknown,
+   * so the modifier is a neutral ×1.0 and the occupancy floor is not checked. The product always knows occupancy.
+   */
+  occupancyUnknown?: boolean;
 }
 export interface Proposal {
   kind: 'proposal'; leaseId: string; currentRent: number; streetRate: number; proposedRent: number; delta: number; deltaBp: number;
@@ -90,7 +95,7 @@ export function checkEligibility(l: LeaseInput, s: Settings, today: IsoDate): Sk
     !(l.billingDay !== null && Number.isInteger(l.billingDay) && l.billingDay >= 1 && l.billingDay <= 31) && 'billing_day',
     s.exclude_delinquent && l.delinquent === null && 'delinquency_status',
     l.increaseDates.some(x => !isIsoDate(x)) && 'rate_history',
-    !(Number.isInteger(l.rentable) && l.rentable > 0 && l.occupied >= 0 && l.occupied <= l.rentable) && 'occupancy',
+    !l.occupancyUnknown && !(Number.isInteger(l.rentable) && l.rentable > 0 && l.occupied >= 0 && l.occupied <= l.rentable) && 'occupancy',
   ].filter(Boolean);
   if (missing.length) return skip('MISSING_DATA', missing.join(', '));
   if (l.held) return skip('HELD_FOR_MEASUREMENT');
@@ -99,7 +104,7 @@ export function checkEligibility(l: LeaseInput, s: Settings, today: IsoDate): Sk
   if (!monthsElapsed(l.moveInDate!, today, s.min_months_since_move_in)) return skip('TOO_SOON_SINCE_MOVE_IN');
   if (l.increasePending || l.increaseDates.some(x => x > today)) return skip('INCREASE_ALREADY_PENDING');
   if (l.increaseDates.some(x => !monthsElapsed(x, today, s.min_months_between_increases))) return skip('TOO_SOON_SINCE_INCREASE');
-  if (l.occupied * 10_000 < pctToBp(s.occupancy_floor_pct) * l.rentable) return skip('OCCUPANCY_BELOW_FLOOR');
+  if (!l.occupancyUnknown && l.occupied * 10_000 < pctToBp(s.occupancy_floor_pct) * l.rentable) return skip('OCCUPANCY_BELOW_FLOOR');
   return null;
 }
 
@@ -113,7 +118,7 @@ export function priceLease(l: LeaseInput, s: Settings, today: IsoDate): EngineRe
   if (gap <= 0) return { kind: 'skip', leaseId: l.leaseId, reason: 'AT_OR_ABOVE_MARKET' };
 
   const codes: ReasonCode[] = ['BELOW_MARKET'];
-  const occMod = occupancyModPct(l.occupied, l.rentable);
+  const occMod = l.occupancyUnknown ? 100 : occupancyModPct(l.occupied, l.rentable);
   if (occMod > 100) codes.push('HIGH_OCCUPANCY');
   if (occMod < 100) codes.push('LOW_OCCUPANCY');
   if (monthsElapsed(l.moveInDate!, today, ENGINE_CONFIG.longTenureMonths)) codes.push('LONG_TENURE');

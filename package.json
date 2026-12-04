@@ -38,7 +38,8 @@
     "tsx": "4.23.15",
     "typescript": "6.0.3",
     "typescript-eslint": "8.74.0",
-    "vitest": "4.1.12"
+    "vitest": "4.1.12",
+    "write-excel-file": "4.1.1"
   },
   "overrides": {
     "esbuild": "0.28.2"

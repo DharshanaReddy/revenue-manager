@@ -2,14 +2,33 @@ import { DateTime } from 'luxon';
 /** Calendar dates are ISO strings (YYYY-MM-DD) with no time zone. Instants are UTC Dates. */
 export type IsoDate = string;
 
-export const isIsoDate = (s: string): boolean => /^\d{4}-\d{2}-\d{2}$/.test(s) && DateTime.fromISO(s, { zone: 'utc' }).isValid;
+/** A real calendar date in YYYY-MM-DD form (leap years included). */
+export const isIsoDate = (s: string): boolean => {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
+  if (!m) return false;
+  const y = +m[1]!, mo = +m[2]!, day = +m[3]!;
+  if (y < 1 || mo < 1 || mo > 12 || day < 1) return false;
+  const leap = (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0;
+  return day <= [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][mo - 1]!;
+};
 function d(s: IsoDate): DateTime<true> {
   const v = DateTime.fromISO(s, { zone: 'utc' });
   if (!isIsoDate(s) || !v.isValid) throw new Error(`Invalid date: ${s}`);
   return v as DateTime<true>;
 }
 export const addDays = (s: IsoDate, n: number): IsoDate => d(s).plus({ days: n }).toISODate();
-export const addMonths = (s: IsoDate, n: number): IsoDate => d(s).plus({ months: n }).toISODate();
+/** Pure, so results are cached: pricing thousands of leases asks for the same few dates over and over. */
+const monthCache = new Map<string, IsoDate>();
+export const addMonths = (s: IsoDate, n: number): IsoDate => {
+  const k = `${s}|${n}`;
+  let v = monthCache.get(k);
+  if (v === undefined) {
+    if (monthCache.size > 100_000) monthCache.clear();
+    v = d(s).plus({ months: n }).toISODate();
+    monthCache.set(k, v);
+  }
+  return v;
+};
 /** True once `months` full calendar months have passed. Jan 31 + 1 month is the last day of February. */
 export const monthsElapsed = (from: IsoDate, today: IsoDate, months: number): boolean => addMonths(from, months) <= today;
 
