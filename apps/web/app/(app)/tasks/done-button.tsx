@@ -1,7 +1,7 @@
 'use client';
 import { useActionState } from 'react';
 import { Button } from '@/components/ui.tsx';
-import { keepAction, markAppliedAction, undoAction } from './actions.ts';
+import { keepAction, markAppliedAction, streetDoneAction, undoAction } from './actions.ts';
 
 export function DoneButton({ recId }: { recId: string }) {
   const [res, act, busy] = useActionState(markAppliedAction, null);
@@ -27,5 +27,16 @@ export function ReviewButtons({ taskId, recId }: { taskId: string; recId: string
       </form>
       <form action={keepAct}><input type="hidden" name="id" value={taskId} /><Button variant="secondary" disabled={undoing || keeping}>Keep it</Button></form>
     </div>
+  );
+}
+
+export function StreetDoneButton({ id }: { id: string }) {
+  const [res, act, busy] = useActionState(streetDoneAction, null);
+  return (
+    <form action={act} className="flex items-center gap-2" onSubmit={e => { if (!confirm('Have you changed this price in your own system?')) e.preventDefault(); }}>
+      <input type="hidden" name="id" value={id} />
+      {res && !res.ok && <span role="alert" className="text-sm text-red-700">{res.text}</span>}
+      <Button variant="secondary" disabled={busy}>I&apos;ve done it</Button>
+    </form>
   );
 }

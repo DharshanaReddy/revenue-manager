@@ -2,12 +2,12 @@ import { asc } from 'drizzle-orm';
 import { DateTime } from 'luxon';
 import type { Llm } from '@stowly/assistant';
 import type { StorageConnector } from '@stowly/connectors';
-import { enrichExplanations, queuePlanReady, queueWeeklyReport, queueWin, scanAlerts } from '@stowly/conversation';
+import { enrichExplanations, queuePlanReady, queueStreetPlan, queueUnitMix, queueWeeklyReport, queueWin, scanAlerts } from '@stowly/conversation';
 import { listOrgIds, s, withOrg, type RootDb } from '@stowly/db';
 import { deliverDue, type EmailChannel, type WhatsAppChannel } from '@stowly/messaging';
 import { deliverEvents } from '@stowly/events';
 import type { Logger } from '@stowly/ops';
-import { applyDue, calibrateOrg, emitWeeklyMetrics, expireOld, isWorkflowError, recordOutcomes, sendDueNotices, startRun, type Ctx, type TenantMailer } from '@stowly/workflows';
+import { applyDue, applyStreetDue, calibrateOrg, emitWeeklyMetrics, expireOld, expireStreet, isWorkflowError, recordOccupancy, recordOutcomes, sendDueNotices, startRun, startStreetPlan, type Ctx, type TenantMailer } from '@stowly/workflows';
 
 export interface JobDeps {
   db: RootDb; now: () => Date; log: Logger; connector: StorageConnector;
@@ -19,7 +19,7 @@ export interface JobDeps {
   /** Key material for webhook secrets (AUTH_SECRET). Without it, no webhooks are sent. */
   master?: string; fetch?: typeof fetch; resolve?: (host: string) => Promise<string[]>;
 }
-export interface TickResult { webhooksDelivered: number; orgs: number; runs: number; expired: number; noticesSent: number; noticesFailed: number; applied: number; applyFailed: number; alerts: number; reports: number; delivered: number; errors: number }
+export interface TickResult { streetSuggestions: number; streetApplied: number; webhooksDelivered: number; orgs: number; runs: number; expired: number; noticesSent: number; noticesFailed: number; applied: number; applyFailed: number; alerts: number; reports: number; delivered: number; errors: number }
 
 /** The weekly plan is made from 06:00 on Monday and the weekly report from 08:00, in the business's own time zone. */
 export const WEEKLY = { weekday: 1, planHour: 6, reportHour: 8 } as const;
@@ -36,7 +36,7 @@ const sys = (o: Ctx['o'], now: Date): Ctx => ({ o, actor: { kind: 'system' }, no
  * Runs every few minutes (frequent work) and once a day with `daily` (outcomes, calibration, wins).
  */
 export async function tick(d: JobDeps, opts: { daily?: boolean } = {}): Promise<TickResult> {
-  const r: TickResult = { webhooksDelivered: 0, orgs: 0, runs: 0, expired: 0, noticesSent: 0, noticesFailed: 0, applied: 0, applyFailed: 0, alerts: 0, reports: 0, delivered: 0, errors: 0 };
+  const r: TickResult = { streetSuggestions: 0, streetApplied: 0, webhooksDelivered: 0, orgs: 0, runs: 0, expired: 0, noticesSent: 0, noticesFailed: 0, applied: 0, applyFailed: 0, alerts: 0, reports: 0, delivered: 0, errors: 0 };
   const now = d.now();
   for (const orgId of await listOrgIds(d.db)) {
     r.orgs++;
@@ -63,7 +63,14 @@ export async function tick(d: JobDeps, opts: { daily?: boolean } = {}): Promise<
         if (d.llm) await step('explain', () => enrichExplanations(d.db, orgId, run.runId, d.llm!, 500, log.asSink));
       }
     }
-    r.expired += (await step('expire', () => withOrg(d.db, orgId, o => expireOld(sys(o, now))))) ?? 0;
+    // Street rates (D39): a weekly plan of suggestions, which wait for a person; approved ones are applied each tick.
+    if (local.weekday === WEEKLY.weekday && local.hour >= WEEKLY.planHour) {
+      const sp = await step('street', () => withOrg(d.db, orgId, async o => { const p = await startStreetPlan(sys(o, now), 'schedule'); if (p?.created) await queueStreetPlan(sys(o, now), p.period); return p; }));
+      if (sp?.created) r.streetSuggestions += sp.created;
+    }
+    r.expired += (await step('expire', () => withOrg(d.db, orgId, async o => (await expireOld(sys(o, now))) + (await expireStreet(sys(o, now)))))) ?? 0;
+    const sa = await step('street_apply', () => applyStreetDue(d.db, orgId, d.connector, now));
+    if (sa) r.streetApplied += sa.applied;
     if (d.mailer) {
       const n = await step('notices', () => sendDueNotices(d.db, orgId, d.mailer!, now));
       if (n) { r.noticesSent += n.sent; r.noticesFailed += n.failed; if (n.failed) log.event('notice.failed', { count: n.failed }); }
@@ -73,8 +80,11 @@ export async function tick(d: JobDeps, opts: { daily?: boolean } = {}): Promise<
     r.alerts += (await step('alerts', () => withOrg(d.db, orgId, o => scanAlerts(sys(o, now))))) ?? 0;
     if (local.weekday === WEEKLY.weekday && local.hour >= WEEKLY.reportHour)
       r.reports += (await step('report', () => withOrg(d.db, orgId, async o => { const n = await queueWeeklyReport(sys(o, now)); await emitWeeklyMetrics(sys(o, now)); return n; }))) ?? 0;
+    // The monthly unit-mix idea, on the first Monday of the month from 08:00 (once per month by its key).
+    if (local.weekday === WEEKLY.weekday && local.day <= 7 && local.hour >= WEEKLY.reportHour)
+      await step('unit_mix', () => withOrg(d.db, orgId, o => queueUnitMix(sys(o, now), local.toFormat('yyyy-MM'))));
     if (opts.daily) {
-      await step('outcomes', () => withOrg(d.db, orgId, async o => { await recordOutcomes(sys(o, now)); await calibrateOrg(sys(o, now)); }));
+      await step('outcomes', () => withOrg(d.db, orgId, async o => { await recordOutcomes(sys(o, now)); await calibrateOrg(sys(o, now)); await recordOccupancy(sys(o, now)); }));
       r.alerts += (await step('wins', () => withOrg(d.db, orgId, o => queueWin(sys(o, now))))) ?? 0;
     }
   }

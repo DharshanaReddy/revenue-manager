@@ -1,7 +1,7 @@
 import { and, eq, gte, inArray, ne } from 'drizzle-orm';
 import { formatMoney, localDate, MONTH_NAMES } from '@stowly/core';
 import { chat, s } from '@stowly/db';
-import { analyze, getOrg, loadSettings, siteSeasons, weeklyReport, type Ctx } from '@stowly/workflows';
+import { analyze, getOrg, loadSettings, siteSeasons, unitMix, weeklyReport, type Ctx } from '@stowly/workflows';
 import { BUTTON } from './actions.ts';
 import { plural } from './plan.ts';
 import type { Part } from './parts.ts';
@@ -72,6 +72,8 @@ export async function queuePlanReady(c: Ctx, runId: string): Promise<number> {
 
 /** Re-reads queued messages at send time, so nothing stale goes out. Returns null to cancel. */
 export async function refresh(c: Ctx, row: typeof chat.proactiveMessage.$inferSelect): Promise<{ parts: Part[]; templateParams: string[] } | null> {
+  if (row.kind === 'street_plan') return streetMessage(c);
+  if (row.kind === 'unit_mix') return mixMessage(c);
   if (row.kind === 'weekly_report') { const m = await weeklyMessage(c); return { parts: m.parts, templateParams: m.templateParams }; }
   if (row.kind === 'plan_ready') { const m = await planMessage(c, row.refId!); return m && { parts: m.parts, templateParams: m.templateParams }; }
   if (row.kind === 'reminder') {
@@ -171,3 +173,47 @@ export async function weeklyMessage(c: Ctx): Promise<Draft> {
   };
 }
 export async function queueWeeklyReport(c: Ctx): Promise<number> { return queueForApprovers(c, await weeklyMessage(c)); }
+
+/** "New-customer price suggestions": built from the waiting suggestions at send time; dropped if none are left. */
+export async function streetMessage(c: Ctx): Promise<{ parts: Part[]; templateParams: string[] } | null> {
+  const rows = await c.o.tx.select({ r: s.streetRecommendation, t: s.unitType, site: s.site }).from(s.streetRecommendation)
+    .innerJoin(s.unitType, eq(s.unitType.id, s.streetRecommendation.unitTypeId)).innerJoin(s.site, eq(s.site.id, s.streetRecommendation.siteId))
+    .where(eq(s.streetRecommendation.status, 'pending_approval'));
+  if (!rows.length) return null;
+  const m = await money(c);
+  const up = rows.filter(x => x.r.delta > 0).length, down = rows.length - up;
+  return {
+    templateParams: [String(rows.length)],
+    parts: [
+      { type: 'text', text: `I've looked at your prices for new customers: ${[up && `${plural(up, 'size')} could go up`, down && `${plural(down, 'size')} could come down`].filter(Boolean).join(' and ')}, all within your weekly limit. Tenants already renting aren't affected.` },
+      { type: 'card', title: `${plural(rows.length, 'new-customer price')} to review`, lines: rows.slice(0, 4).map(x => `${x.t.label} at ${x.site.name}: ${m(x.r.currentRate)} → ${m(x.r.proposedRate)}`), buttons: [{ label: 'Approve', payload: 'APPROVE STREET RATES' }, { label: 'Show me', payload: 'SHOW STREET RATES' }, { label: 'Not now', payload: 'NOT NOW' }], state: 'open' },
+      { type: 'link', label: 'Review them', path: '/street-rates' },
+    ],
+  };
+}
+export async function queueStreetPlan(c: Ctx, period: string): Promise<number> {
+  const msg = await streetMessage(c);
+  return msg ? queueForApprovers(c, { kind: 'street_plan', key: `street:${period}`, ...msg }) : 0;
+}
+
+/** The monthly unit-mix idea (D43): the best suggestion, as a card. Suggestions only. */
+export async function mixMessage(c: Ctx): Promise<{ parts: Part[]; templateParams: string[] } | null> {
+  const mix = await unitMix(c);
+  const best = mix.flatMap(x => x.suggestions.map(s0 => ({ ...s0, site: x.site }))).sort((a, b) => b.monthlyDifference - a.monthlyDifference)[0];
+  if (!best || best.monthlyDifference <= 0) return null;
+  const m = await money(c);
+  const idea = `convert ${best.convert} ${best.fromLabel} into ${best.into} ${best.toLabel} at ${best.site}`;
+  return {
+    templateParams: [idea],
+    parts: [
+      { type: 'text', text: `${best.toLabel} at ${best.site} has been at least 95% full for three months, while ${best.fromLabel} has been at most 70% full. An idea, if you want it:` },
+      { type: 'card', title: `Convert ${best.convert} ${best.fromLabel} into ${best.into} ${best.toLabel}?`, lines: [`About ${m(best.monthlyDifference)} a month more rent, before conversion costs`, 'Reversible; nothing changes unless you do it', 'Based on your own occupancy and prices'], buttons: [{ label: 'Interested', payload: 'INTERESTED IN UNIT MIX' }, { label: 'Show the numbers', payload: 'SHOW UNIT MIX' }, { label: 'Not now', payload: 'NOT NOW' }], state: 'open' },
+      { type: 'link', label: 'Numbers and assumptions', path: '/unit-mix' },
+    ],
+  };
+}
+export async function queueUnitMix(c: Ctx, month: string): Promise<number> {
+  const msg = await mixMessage(c);
+  return msg ? queueForApprovers(c, { kind: 'unit_mix', key: `mix:${month}`, ...msg }) : 0;
+}
+

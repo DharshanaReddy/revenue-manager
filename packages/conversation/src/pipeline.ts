@@ -1,9 +1,9 @@
 import { and, desc, eq, gt, inArray, isNull } from 'drizzle-orm';
-import { checkEdit } from '@stowly/core';
+import { checkEdit, formatMoney } from '@stowly/core';
 import { chat, s, withOrg, type OrgDb, type RootDb } from '@stowly/db';
 import { isLlmUnavailable, loadPrompt, redact, type Llm } from '@stowly/assistant';
 import type { StorageConnector } from '@stowly/connectors';
-import { approve, editAmount, getOrg, isWorkflowError, loadSettings, pause, reject, requireRole, resume, revert, runWhatIf, setNoticeStyleMode, startRun, updateSettings, WorkflowError, type Ctx } from '@stowly/workflows';
+import { approve, editAmount, getOrg, isWorkflowError, loadSettings, pause, reject, requireRole, resume, revert, runWhatIf, setNoticeStyleMode, startRun, updateSettings, decideStreet, noteMixInterest, WorkflowError, type Ctx } from '@stowly/workflows';
 import { BUTTON, IntentEnvelope, parseCommand, type Action } from './actions.ts';
 import { Activity, toPlainText, type Part } from './parts.ts';
 import { answer } from './questions.ts';
@@ -22,6 +22,7 @@ type Exec =
   | { kind: 'edit'; id: string; newRent: number }
   | { kind: 'set_cap'; pct: number }
   | { kind: 'notice_style'; style: 'experiment' | 'plain' | 'value' }
+  | { kind: 'street'; ids: string[]; approve: boolean }
   | { kind: 'resume' }
   | { kind: 'revert'; ids: string[] };
 
@@ -186,6 +187,19 @@ async function decide(c: Ctx, a: Action, d: Deps): Promise<Decision> {
       const top = [...items].sort((x, y) => y.rec.delta - x.rec.delta).slice(0, 5);
       return withChips([text(top.map(i => i.rec.explanation).join('\n')), ...(items.length > 5 ? [{ type: 'link' as const, label: `All ${items.length}`, path: '/inbox' }] : [])]);
     }
+    case 'unit_mix_interest': {
+      await noteMixInterest(c, a.interested);
+      return say(text(a.interested ? "Noted. Nothing changes on my side: it's a suggestion for you to cost up with your contractor. I'll keep watching how those sizes do." : 'Okay, I\'ll leave it.'));
+    }
+    case 'decide_street_rates': {
+      const recs = await act.run('Checking new-customer price suggestions', () => c.o.tx.select({ r: s.streetRecommendation, t: s.unitType, site: s.site }).from(s.streetRecommendation)
+        .innerJoin(s.unitType, eq(s.unitType.id, s.streetRecommendation.unitTypeId)).innerJoin(s.site, eq(s.site.id, s.streetRecommendation.siteId)).where(eq(s.streetRecommendation.status, 'pending_approval')), r => plural(r.length, 'suggestion'));
+      if (!recs.length) return withChips([text('No new-customer price changes are waiting.')]);
+      const org = await getOrg(c), f = (n: number) => formatMoney(n, org.currency, org.locale);
+      const lines = recs.slice(0, 6).map(({ r, t, site }) => `${t.label} at ${site.name}: ${f(r.currentRate)} → ${f(r.proposedRate)}`);
+      const d0 = await ask(c, { kind: 'street', ids: recs.map(x => x.r.id), approve: a.approve }, `${a.approve ? 'Change' : 'Skip'} ${plural(recs.length, 'new-customer price')}?`, null, [...lines, ...(recs.length > 6 ? [`and ${recs.length - 6} more`] : []), ...(a.approve ? ['Tenants already renting are not affected'] : [])]);
+      return { parts: [...act.parts, ...d0.parts] };
+    }
     case 'set_notice_style': {
       const what = a.style === 'experiment' ? 'Keep testing plain against value-framed letters' : a.style === 'value' ? 'Stop the letter test and send value-framed letters to everyone' : 'Stop the letter test and send plain letters to everyone';
       return ask(c, { kind: 'notice_style', style: a.style }, `${what}?`, null, ['Letters already sent are not changed']);
@@ -232,6 +246,10 @@ async function confirm(c: Ctx, d: Deps): Promise<Decision> {
         const run = await startRun(cc, 'manual');
         const [n] = await cc.o.tx.select().from(s.run).where(eq(s.run.id, run.runId));
         return [{ type: 'result', label: `Cap set to ${x.pct}%` }, { type: 'result', label: `New plan: ${plural(n!.forecast.count, 'increase')}` }, { type: 'followup', text: 'Reply DETAILS to see it, or APPROVE ALL.' }];
+      }
+      case 'street': {
+        const n = await decideStreet(cc, x.ids, x.approve);
+        return [{ type: 'result', label: x.approve ? `${plural(n, 'new-customer price')} approved` : `${plural(n, 'suggestion')} skipped` }, ...(x.approve ? [{ type: 'followup' as const, text: "I'll update them in your system, or give you a task if it can't be done automatically." }] : [])];
       }
       case 'notice_style': {
         await setNoticeStyleMode(cc, x.style);

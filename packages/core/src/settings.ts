@@ -50,6 +50,10 @@ export const SettingsSchema = z.strictObject({
   notice_style_mode: z.enum(['experiment', 'plain', 'value']).default('experiment'),
   /** In value-framed notices: "New customers currently pay ..." when, and only when, it is true. */
   market_line: z.boolean().default(true),
+  /** Street rates (D39-D40): off until the owner switches them on; every change needs approval. */
+  street_pricing_enabled: z.boolean().default(false),
+  street_max_week_pct: pct(0.5, 20).default(3),
+  street_min_change_pct: pct(0, 10).default(0.5),
 });
 export type Settings = z.infer<typeof SettingsSchema>;
 export const defaultSettings = (): Settings => SettingsSchema.parse({});

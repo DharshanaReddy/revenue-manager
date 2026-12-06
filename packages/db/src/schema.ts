@@ -51,6 +51,8 @@ export const unitType = pgTable('unit_type', {
 export const unit = pgTable('unit', {
   id: id(), orgId: org(), siteId: text().notNull(), unitTypeId: text().notNull(), externalId: text().notNull(), label: text().notNull(),
   status: text().$type<'occupied' | 'vacant' | 'out_of_service'>().notNull(),
+  /** The data date when the status last changed (D41). Null until a change is seen. */
+  statusSince: day(),
 }, t => [unique().on(t.orgId, t.id), unique().on(t.orgId, t.siteId, t.externalId),
   foreignKey({ columns: [t.orgId, t.siteId], foreignColumns: [site.orgId, site.id] }),
   foreignKey({ columns: [t.orgId, t.unitTypeId], foreignColumns: [unitType.orgId, unitType.id] })]);
@@ -138,7 +140,7 @@ export const notice = pgTable('notice', {
   foreignKey({ columns: [t.orgId, t.templateId], foreignColumns: [noticeTemplate.orgId, noticeTemplate.id] })]);
 
 export const manualTask = pgTable('manual_task', {
-  id: id(), orgId: org(), recommendationId: text(), noticeId: text(), kind: text().$type<'apply_rent' | 'restore_rent' | 'mail_notice' | 'fresh_data' | 'review_signal'>().notNull(),
+  id: id(), orgId: org(), recommendationId: text(), noticeId: text(), kind: text().$type<'apply_rent' | 'restore_rent' | 'mail_notice' | 'fresh_data' | 'review_signal' | 'street_rate' | 'offer'>().notNull(),
   dedupeKey: text().notNull(), status: text().$type<'open' | 'done' | 'cancelled'>().notNull().default('open'), detail: jsonb(), doneBy: text(), doneAt: at(), createdAt: now(),
 }, t => [unique().on(t.orgId, t.dedupeKey)]);
 
@@ -150,5 +152,29 @@ export const importBatch = pgTable('import_batch', {
 export const valuePoint = pgTable('value_point', {
   id: id(), orgId: org(), text: text().notNull(), position: integer().notNull(), approved: boolean().notNull().default(false),
   createdBy: text().notNull(), approvedBy: text(), approvedAt: at(), createdAt: now(),
+});
+
+/** Occupancy per unit type per day (D41): taken at every import and daily, for trends. */
+export const occupancySnapshot = pgTable('occupancy_snapshot', {
+  id: id(), orgId: org(), siteId: text().notNull(), unitTypeId: text().notNull(), day: day().notNull(), occupied: integer().notNull(), rentable: integer().notNull(),
+}, t => [unique().on(t.orgId, t.unitTypeId, t.day)]);
+
+/** The owner's minimum and maximum street rate per unit type (D40). */
+export const streetRateLimit = pgTable('street_rate_limit', {
+  id: id(), orgId: org(), unitTypeId: text().notNull(), min: money().notNull(), max: money().notNull(), source: text().$type<'default' | 'owner'>().notNull(), setBy: text().notNull(), setAt: now(),
+}, t => [unique().on(t.orgId, t.unitTypeId)]);
+
+export type StreetStatus = 'draft' | 'pending_approval' | 'approved' | 'rejected' | 'expired' | 'superseded' | 'applied' | 'awaiting_manual_apply' | 'apply_failed';
+/** One suggested street-rate change, decided by a person (D39). */
+export const streetRecommendation = pgTable('street_rate_recommendation', {
+  id: id(), orgId: org(), period: text().notNull(), siteId: text().notNull(), unitTypeId: text().notNull(),
+  currentRate: money().notNull(), proposedRate: money().notNull(), delta: money().notNull(), deltaBp: integer().notNull(),
+  reasons: jsonb().$type<string[]>().notNull(), explanation: text().notNull(), signals: jsonb().notNull(), version: text().notNull(),
+  status: text().$type<StreetStatus>().notNull(), decidedBy: text(), decidedAt: at(), appliedAt: at(), applyAttempts: integer().notNull().default(0), lastError: text(), createdAt: now(),
+});
+
+/** Every street-rate change that took effect, from this product or an import. */
+export const streetRateChange = pgTable('street_rate_change', {
+  id: id(), orgId: org(), unitTypeId: text().notNull(), oldRate: money(), newRate: money().notNull(), on: day().notNull(), source: text().$type<'this_product' | 'imported'>().notNull(), recommendationId: text(), createdAt: now(),
 });
 

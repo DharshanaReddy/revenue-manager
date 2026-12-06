@@ -1,6 +1,6 @@
 'use server';
 import { revalidatePath } from 'next/cache';
-import { confirmManualApply, keepAfterSignal, revert } from '@stowly/workflows';
+import { confirmManualApply, confirmStreetApplied, keepAfterSignal, revert } from '@stowly/workflows';
 import { app } from '@/lib/server.ts';
 import { asMember, message, requireMember } from '@/lib/session.ts';
 
@@ -24,4 +24,8 @@ export async function undoAction(_: { ok: boolean; text: string } | null, f: For
     revalidatePath('/tasks');
     return { ok: true, text: r === 'manual_restore' ? 'Undone: change the rent back in your system (see the new task).' : 'Undone.' };
   } catch (e) { return { ok: false, text: message(e) }; }
+}
+
+export async function streetDoneAction(_: { ok: boolean; text: string } | null, f: FormData): Promise<{ ok: boolean; text: string }> {
+  try { await asMember(c => confirmStreetApplied(c, String(f.get('id')))); revalidatePath('/tasks'); return { ok: true, text: 'Recorded.' }; } catch (e) { return { ok: false, text: message(e) }; }
 }

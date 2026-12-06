@@ -39,7 +39,7 @@ async function addresses(db: RootDb, orgId: string, userId: string) {
   return { whatsapp: ids.find(i => i.channel === 'whatsapp')?.address ?? null, email: ids.find(i => i.channel === 'email')?.address ?? (u?.emailVerified ? u.email : null) };
 }
 
-const SUBJECT: Record<chat.ProactiveKind, string> = { plan_ready: 'A new pricing plan is ready', reminder: 'Your pricing plan is still waiting', weekly_report: 'Your weekly report', alert: 'Something needs a look', win: 'Proven lift is in' };
+const SUBJECT: Record<chat.ProactiveKind, string> = { plan_ready: 'A new pricing plan is ready', reminder: 'Your pricing plan is still waiting', weekly_report: 'Your weekly report', alert: 'Something needs a look', win: 'Proven lift is in', street_plan: 'New-customer price suggestions', unit_mix: 'An idea for your unit mix' };
 
 /**
  * Sends what is due, for every organization. Per owner:
@@ -86,7 +86,7 @@ export async function deliverDue(d: DeliverDeps): Promise<DeliverResult> {
         for (const batch of [urgent, normal]) {
           if (!batch.length) continue;
           // Most important first: the plan, then alerts, then the rest.
-          const order: chat.ProactiveKind[] = ['plan_ready', 'alert', 'reminder', 'win', 'weekly_report'];
+          const order: chat.ProactiveKind[] = ['plan_ready', 'alert', 'street_plan', 'reminder', 'win', 'unit_mix', 'weekly_report'];
           batch.sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind));
           const lead = batch[0]!;
           const parts = batch.flatMap((r, i) => [...(i ? [{ type: 'text' as const, text: '—' }] : []), ...r.fresh.parts]);

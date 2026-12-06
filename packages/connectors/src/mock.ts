@@ -44,6 +44,7 @@ export function mockData(today: string, seed = 'demo'): MockData {
 /** `writable: false` behaves like CSV: approved changes become manual tasks. */
 export class MockConnector implements StorageConnector {
   readonly writes = new Map<string, { leaseId: string; newRent: number; effectiveDate: string }>();
+  readonly streetWrites = new Map<string, { siteId: string; unitType: string; newRate: number }>();
   failNextWrites = 0;
   readonly data: MockData;
   private writable: boolean;
@@ -53,10 +54,14 @@ export class MockConnector implements StorageConnector {
   async listUnits(siteId: string) { return this.data.units.filter(x => x.siteId === siteId); }
   async listLeases(siteId: string) { return this.data.leases.filter(x => x.siteId === siteId); }
   async getRateHistory(leaseId: string) { return this.data.history.filter(x => x.leaseId === leaseId); }
-  capabilities() { return { canWriteTenantRent: this.writable, canWriteStreetRate: false }; }
+  capabilities() { return { canWriteTenantRent: this.writable, canWriteStreetRate: this.writable }; }
   async writeTenantRent(a: { leaseId: string; newRent: number; effectiveDate: string; idempotencyKey: string }) {
     if (!this.writable) throw new Error('This connector cannot write');
     if (this.failNextWrites > 0) { this.failNextWrites--; throw new Error('Simulated write failure'); }
     this.writes.set(a.idempotencyKey, { leaseId: a.leaseId, newRent: a.newRent, effectiveDate: a.effectiveDate });
+  }  async writeStreetRate(a: { siteId: string; unitType: string; newRate: number; idempotencyKey: string }) {
+    if (!this.writable) throw new Error('This connector cannot write');
+    if (this.failNextWrites > 0) { this.failNextWrites--; throw new Error('Simulated write failure'); }
+    this.streetWrites.set(a.idempotencyKey, { siteId: a.siteId, unitType: a.unitType, newRate: a.newRate });
   }
 }

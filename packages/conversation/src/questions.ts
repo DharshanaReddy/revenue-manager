@@ -1,6 +1,6 @@
-import { desc, gte, inArray } from 'drizzle-orm';
+import { desc, eq, gte, inArray } from 'drizzle-orm';
 import { s } from '@stowly/db';
-import { analyze, loadSettings, noticeStyleResults, requireRole, runWhatIf, type Ctx } from '@stowly/workflows';
+import { analyze, loadSettings, noticeStyleResults, requireRole, runWhatIf, streetComparison, unitMix, type Ctx } from '@stowly/workflows';
 import type { Action } from './actions.ts';
 import { Activity, type Part } from './parts.ts';
 import { loadPlan, plural, resolve, sumDelta } from './plan.ts';
@@ -16,6 +16,28 @@ const REASON_TEXT: Record<string, string> = {
 export async function answer(c: Ctx, q: Ask, act: Activity): Promise<Part[]> {
   await requireRole(c, 'viewer');
   switch (q.topic) {
+    case 'unit_mix': {
+      const mix = await act.run('Looking at occupancy by size over the last three months', () => unitMix(c), r => plural(r.reduce((a, x) => a + x.metrics.length, 0), 'size'));
+      const plan = await loadPlan(c, []);
+      const flags = mix.flatMap(x => x.metrics.filter(m => m.flag).map(m => `${m.label} at ${x.site} has been ${m.flag === 'persistently_full' ? 'at least 95% full' : 'at most 70% full'} for three months`));
+      const sug = mix.flatMap(x => x.suggestions.map(s0 => ({ ...s0, site: x.site })))[0];
+      return [
+        { type: 'text', text: flags.length ? `${flags.join('; ')}.` : 'No size has stayed very full or very empty for three months, so I have no unit-mix suggestion.' },
+        ...(sug ? [{ type: 'text' as const, text: `One idea: convert ${sug.convert} empty ${sug.fromLabel} into ${sug.into} ${sug.toLabel} at ${sug.site}. That could change rent by about ${plan.money(sug.monthlyDifference)} a month, before conversion costs. It's a suggestion only.` }] : []),
+        { type: 'link', label: 'See the numbers and assumptions', path: '/unit-mix' },
+      ];
+    }
+    case 'street_rates': {
+      const rows = await act.run('Checking new-customer price suggestions', () => c.o.tx.select().from(s.streetRecommendation).where(eq(s.streetRecommendation.status, 'pending_approval')), r => plural(r.length, 'suggestion'));
+      const cmp = await act.run('Comparing earlier changes with sizes that did not change', () => streetComparison(c), r => plural(r.length, 'change'));
+      const parts: Part[] = [{ type: 'text', text: rows.length ? rows.slice(0, 5).map(r => r.explanation).join('\n') : 'No new-customer price changes are waiting.' }];
+      if (cmp.length) {
+        const x = cmp.at(-1)!;
+        parts.push({ type: 'text', text: `Last change: ${x.label} at ${x.site} moved ${(x.changeBp / 100).toFixed(1)}%; over the next 28 days its occupancy changed ${x.thisDeltaPts} points${x.othersDeltaPts === null ? '' : `, against ${x.othersDeltaPts} for sizes that didn't change`}. That's a comparison, not proof of cause.` });
+      }
+      if (rows.length) parts.push({ type: 'followup', text: 'Reply "approve street rates" or "skip street rates".' });
+      return [...parts, { type: 'link', label: 'New-customer prices', path: '/street-rates' }];
+    }
     case 'notice_styles': {
       const a = await act.run('Comparing move-outs after plain and value-framed letters', () => noticeStyleResults(c), x => `${x.plain.n + x.value.n} letters`);
       const pct = (x: number) => `${(x * 100).toFixed(1)}%`;

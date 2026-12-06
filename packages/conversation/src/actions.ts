@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 /** The closed set of things a chat message can ask for. Nothing outside this schema can happen. */
 const refs = z.array(z.string().min(1).max(60)).max(50);
-export const TOPICS = ['plan_summary', 'why_unit', 'earned', 'proven_lift', 'what_if_cap', 'settings', 'skips', 'notice_styles'] as const;
+export const TOPICS = ['plan_summary', 'why_unit', 'earned', 'proven_lift', 'what_if_cap', 'settings', 'skips', 'notice_styles', 'street_rates', 'unit_mix'] as const;
 export const ActionSchema = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('approve_all') }),
   z.strictObject({ type: z.literal('approve'), refs }),
@@ -12,6 +12,8 @@ export const ActionSchema = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('set_cap'), pct: z.number().min(0.5).max(50) }),
   z.strictObject({ type: z.literal('show_details'), refs }),
   z.strictObject({ type: z.literal('ask_question'), topic: z.enum(TOPICS), refs, pct: z.number().min(0.5).max(50).optional(), period: z.enum(['last_month', 'last_quarter', 'all_time']).optional() }),
+  z.strictObject({ type: z.literal('decide_street_rates'), approve: z.boolean() }),
+  z.strictObject({ type: z.literal('unit_mix_interest'), interested: z.boolean() }),
   z.strictObject({ type: z.literal('set_notice_style'), style: z.enum(['experiment', 'plain', 'value']) }),
   z.strictObject({ type: z.literal('pause') }),
   z.strictObject({ type: z.literal('resume') }),
@@ -60,6 +62,11 @@ export function parseCommand(raw: string): Action | null {
   if ((m = /^use (value[- ]framed|value|plain) (?:notices|letters)(?: for everyone)?$/.exec(t))) return { type: 'set_notice_style', style: m[1] === 'plain' ? 'plain' : 'value' };
   if (/^(?:restart|keep running|resume|start) the (?:notice|letter) (?:test|experiment)$/.test(t)) return { type: 'set_notice_style', style: 'experiment' };
   if (/^(?:notice|letter) (?:test|experiment|style) results?$/.test(t)) return { type: 'ask_question', topic: 'notice_styles', refs: [] };
+  if (/^interested in (?:the )?unit mix(?: idea)?$/.test(t)) return { type: 'unit_mix_interest', interested: true };
+  if (/^(?:show|see) (?:the )?unit mix(?: numbers)?$/.test(t)) return { type: 'ask_question', topic: 'unit_mix', refs: [] };
+  if (/^approve (?:the )?(?:new[- ]customer prices|street rates|street prices)$/.test(t)) return { type: 'decide_street_rates', approve: true };
+  if (/^(?:skip|reject) (?:the )?(?:new[- ]customer prices|street rates|street prices)$/.test(t)) return { type: 'decide_street_rates', approve: false };
+  if (/^(?:show|details?|see) (?:the )?(?:new[- ]customer prices|street rates|street prices)$/.test(t)) return { type: 'ask_question', topic: 'street_rates', refs: [] };
   return null;
 }
 

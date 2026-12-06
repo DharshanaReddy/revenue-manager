@@ -567,3 +567,75 @@ describe('better notices', () => {
     expect(await code(run(START, c => W.saveValuePoints(c, ['Only £5 parking', 'CCTV'])))).toBe('INVALID');
   });
 });
+
+describe('street rates', () => {
+  const streets = () => run(START, c => c.o.tx.select().from(s.streetRecommendation));
+  it('nothing is suggested until the owner switches it on; then default limits of ±15% are set', async () => {
+    await setup({ n: 4 });
+    expect(await run(START, c => W.startStreetPlan(c, 'manual'))).toBeNull();
+    expect(await run(START, c => W.enableStreetPricing(c))).toBe(1);
+    expect(await run(START, c => c.o.tx.select().from(s.streetRateLimit))).toMatchObject([{ min: 10965, max: 14835, source: 'default' }]);
+    expect(await code(run(START, c => W.enableStreetPricing(c), { kind: 'user', userId: 'manager' }))).toBe('FORBIDDEN');
+  });
+  it('a full unit type gets a rise within the weekly limit, which waits for approval, once a week', async () => {
+    await setup({ n: 4 });
+    await run(START, c => W.enableStreetPricing(c));
+    expect(await run(START, c => W.startStreetPlan(c, 'schedule'))).toEqual({ created: 1, period: '2026-W25' });
+    expect(await run(START, c => W.startStreetPlan(c, 'schedule'))).toEqual({ created: 0, period: '2026-W25' });
+    const [r] = await streets();
+    expect(r).toMatchObject({ status: 'pending_approval', currentRate: 12900, proposedRate: 13200, deltaBp: 232, reasons: ['HIGH_OCCUPANCY'] });
+    expect(r!.explanation).toMatch(/^10×10 at Site A: raise the new-customer price from £129 to £132 \(2\.3%\), because it is nearly full\. It is 100% full\.$/);
+  });
+  it('approved changes go through the connector, update the rate, and are recorded; rejected ones do nothing', async () => {
+    await setup({ n: 4 });
+    await run(START, async c => { await W.enableStreetPricing(c); await W.startStreetPlan(c, 'manual'); });
+    const [r] = await streets();
+    expect(await run(START, c => W.decideStreet(c, [r!.id], true))).toBe(1);
+    expect(await run(START, c => W.decideStreet(c, [r!.id], false))).toBe(0);
+    expect(await W.applyStreetDue(db, org, conn, START)).toEqual({ applied: 1, manual: 0, failed: 0, stale: 0 });
+    expect([...conn.streetWrites.values()]).toEqual([{ siteId: 'A', unitType: '10×10', newRate: 13200 }]);
+    expect((await run(START, c => c.o.tx.select().from(s.unitType)))[0]!.streetRate).toBe(13200);
+    expect(await run(START, c => c.o.tx.select().from(s.streetRateChange))).toMatchObject([{ oldRate: 12900, newRate: 13200, source: 'this_product' }]);
+    expect(await W.applyStreetDue(db, org, conn, START)).toEqual({ applied: 0, manual: 0, failed: 0, stale: 0 });
+  });
+  it('read-only systems get a task; a rate changed in the operator\'s system meanwhile is left alone', async () => {
+    await setup({ n: 4 }); conn = new MockConnector(conn.data, false);
+    await run(START, async c => { await W.enableStreetPricing(c); await W.startStreetPlan(c, 'manual'); await W.decideStreet(c, (await c.o.tx.select().from(s.streetRecommendation)).map(x => x.id), true); });
+    expect((await W.applyStreetDue(db, org, conn, START)).manual).toBe(1);
+    expect((await tasks()).map(t => t.kind)).toEqual(['street_rate']);
+    const [r] = await streets();
+    await run(START, c => W.confirmStreetApplied(c, r!.id));
+    expect((await streets())[0]!.status).toBe('applied');
+    // A second plan, then the rate changes in the operator's own system before applying.
+    await run(plus(START, 7), async c => { await W.startStreetPlan(c, 'manual'); await W.decideStreet(c, (await c.o.tx.select().from(s.streetRecommendation).where(eq(s.streetRecommendation.status, 'pending_approval'))).map(x => x.id), true); });
+    await run(plus(START, 7), c => W.importData(c, { types: [{ siteId: 'A', label: '10×10', streetRate: 14000, area: null }], dataAsOf: plus(START, 7) }));
+    expect((await W.applyStreetDue(db, org, conn, plus(START, 7))).stale).toBe(1);
+    expect(await run(START, c => c.o.tx.select().from(s.streetRateChange))).toEqual(expect.arrayContaining([expect.objectContaining({ oldRate: 13200, newRate: 14000, source: 'imported' })]));
+  });
+  it('imports record when a unit\'s status changed and snapshot occupancy each day', async () => {
+    await setup({ n: 4 });
+    const later = plus(START, 10);
+    await run(later, c => W.importData(c, { units: [{ siteId: 'A', unitId: '200', label: 'Unit 200 (10×10)', unitType: '10×10', status: 'vacant' }], dataAsOf: later }));
+    const u = await run(later, c => c.o.tx.select().from(s.unit));
+    expect(u.find(x => x.externalId === '200')!.statusSince).toBe('2026-06-25');
+    expect(u.find(x => x.externalId === '201')!.statusSince).toBeNull();
+    const snaps = await run(later, c => c.o.tx.select().from(s.occupancySnapshot));
+    expect(snaps.map(x => [x.day, x.occupied, x.rentable]).sort()).toEqual([['2026-06-15', 4, 4], ['2026-06-25', 3, 4]]);
+    const sig = await run(plus(START, 40), c => W.streetSignals(c));
+    expect(sig[0]).toMatchObject({ occupied: 3, rentable: 4, avgDaysVacant: 30, before: { occupied: 3, rentable: 4 } });
+    expect((await run(plus(START, 70), c => W.streetSignals(c)))[0]).toMatchObject({ before: null, avgDaysVacant: 60 });
+  });
+  it('compares occupancy after a change with unit types that did not change, after 28 days', async () => {
+    await setup({ n: 4 });
+    await run(START, c => W.importData(c, { types: [{ siteId: 'A', label: '5×5', streetRate: 4500, area: null }], units: [0, 1, 2, 3].map(i => ({ siteId: 'A', unitId: `S${i}`, label: `Unit S${i} (5×5)`, unitType: '5×5', status: 'occupied' as const })), dataAsOf: START }));
+    await run(START, async c => { await W.enableStreetPricing(c); await W.startStreetPlan(c, 'manual'); });
+    const big = (await streets()).find(x => x.currentRate === 12900)!;
+    await run(START, c => W.decideStreet(c, [big.id], true));
+    await W.applyStreetDue(db, org, conn, START);
+    expect(await run(plus(START, 20), c => W.streetComparison(c))).toEqual([]); // not 28 days yet
+    const after = plus(START, 29);
+    await run(after, c => W.importData(c, { units: [{ siteId: 'A', unitId: '200', label: 'Unit 200 (10×10)', unitType: '10×10', status: 'vacant' }], dataAsOf: after }));
+    const [cmp] = await run(after, c => W.streetComparison(c));
+    expect(cmp).toMatchObject({ label: '10×10', change: 300, thisDeltaPts: -25, othersDeltaPts: 0, matched: 1 });
+  });
+});

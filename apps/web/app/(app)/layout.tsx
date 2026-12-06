@@ -4,7 +4,7 @@ import { asMember } from '@/lib/session.ts';
 import { getOrg } from '@stowly/workflows';
 import { loadSettings } from '@stowly/workflows';
 
-const NAV = [['/chat', 'Chat'], ['/inbox', 'Approvals'], ['/report', 'Report'], ['/history', 'History'], ['/tasks', 'Tasks'], ['/results', 'Results'], ['/settings', 'Settings']] as const;
+const NAV = [['/chat', 'Chat'], ['/inbox', 'Approvals'], ['/street-rates', 'New-customer prices'], ['/unit-mix', 'Unit mix'], ['/report', 'Report'], ['/history', 'History'], ['/tasks', 'Tasks'], ['/results', 'Results'], ['/settings', 'Settings']] as const;
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const { org, mode, paused } = await asMember(async c => {

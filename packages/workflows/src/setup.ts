@@ -1,6 +1,6 @@
 import { and, desc, eq, isNull, sql } from 'drizzle-orm';
 import { PRODUCT } from '@stowly/config';
-import { CURRENCIES, isTimeZone, SettingsSchema, type Currency, type Settings } from '@stowly/core';
+import { CURRENCIES, isTimeZone, localDate, SettingsSchema, type Currency, type Settings } from '@stowly/core';
 import { audit, s, withOrg, type RootDb, type Role } from '@stowly/db';
 import type { LeaseRow, RateRow, UnitRow, UnitTypeRow } from '@stowly/connectors';
 import { actorId, log, requireRole, WorkflowError, type Ctx } from './base.ts';
@@ -114,6 +114,12 @@ export async function importData(c: Ctx, d: ImportData): Promise<{ missingLeases
     const prev = sites.get(x)!.dataAsOf;
     if (prev && prev > d.dataAsOf) throw new WorkflowError('INVALID', `Site "${x}" already has newer data`);
   }
+  // Street rates changed in the operator's own system are recorded, so comparisons know about them.
+  const oldTypes = new Map((await tx.select().from(s.unitType)).map(t => [`${t.siteId}|${t.label}`, t]));
+  for (const t of d.types ?? []) {
+    const prev = oldTypes.get(`${sites.get(t.siteId)!.id}|${t.label}`);
+    if (prev && t.streetRate !== null && prev.streetRate !== t.streetRate) await tx.insert(s.streetRateChange).values({ orgId, unitTypeId: prev.id, oldRate: prev.streetRate, newRate: t.streetRate, on: localDate(d.dataAsOf, sites.get(t.siteId)!.timeZone), source: 'imported' });
+  }
   for (const t of d.types ?? []) await tx.insert(s.unitType).values({ orgId, siteId: sites.get(t.siteId)!.id, label: t.label, streetRate: t.streetRate, area: t.area })
     .onConflictDoUpdate({ target: [s.unitType.orgId, s.unitType.siteId, s.unitType.label], set: { streetRate: t.streetRate, area: t.area } });
   const key = (...p: string[]) => JSON.stringify(p);
@@ -121,8 +127,9 @@ export async function importData(c: Ctx, d: ImportData): Promise<{ missingLeases
   for (const u of d.units ?? []) {
     const siteId = sites.get(u.siteId)!.id, unitTypeId = types.get(key(siteId, u.unitType));
     if (!unitTypeId) { bad.add(`Unknown unit type "${u.unitType}"`); continue; }
+    const since = localDate(d.dataAsOf, sites.get(u.siteId)!.timeZone);
     await tx.insert(s.unit).values({ orgId, siteId, unitTypeId, externalId: u.unitId, label: u.label, status: u.status })
-      .onConflictDoUpdate({ target: [s.unit.orgId, s.unit.siteId, s.unit.externalId], set: { unitTypeId, label: u.label, status: u.status } });
+      .onConflictDoUpdate({ target: [s.unit.orgId, s.unit.siteId, s.unit.externalId], set: { unitTypeId, label: u.label, status: u.status, statusSince: sql`case when ${s.unit.status} <> ${u.status} then ${since}::date else ${s.unit.statusSince} end` } });
   }
   const units = new Map((await tx.select().from(s.unit)).map(u => [key(u.siteId, u.externalId), u.id]));
   const tenants = new Map<string, string>();
@@ -158,6 +165,7 @@ export async function importData(c: Ctx, d: ImportData): Promise<{ missingLeases
   await tx.insert(s.importBatch).values({ orgId, kind: 'import', rows: (d.units?.length ?? 0) + (d.leases?.length ?? 0) + (d.history?.length ?? 0), dataAsOf: d.dataAsOf, by: actorId(c.actor), at: c.now });
   await log(c, 'import.completed', 'import', orgId, undefined, { units: d.units?.length ?? 0, leases: d.leases?.length ?? 0, missing: missingLeases.length });
   await reconcileManualApplies(c);
+  await recordOccupancy(c, d.dataAsOf);
   return { missingLeases };
 }
 /** D23: an import showing the new rent is proof that a manual change was made. */
@@ -166,3 +174,23 @@ async function reconcileManualApplies(c: Ctx): Promise<void> {
     .where(and(eq(s.recommendation.status, 'awaiting_manual_apply'), sql`${s.lease.currentRent} = ${s.recommendation.proposedRent}`));
   for (const { rec } of rows) await markApplied(c, rec);
 }
+
+/** D41: occupied and rentable units per unit type, today in each site's time zone. Idempotent per day. */
+export async function recordOccupancy(c: Ctx, at: Date = c.now): Promise<number> {
+  const { tx, orgId } = c.o;
+  const sites = new Map((await tx.select().from(s.site)).map(x => [x.id, x]));
+  const counts = new Map<string, { siteId: string; o: number; r: number }>();
+  for (const u of await tx.select().from(s.unit)) {
+    if (u.status === 'out_of_service') continue;
+    const x = counts.get(u.unitTypeId) ?? { siteId: u.siteId, o: 0, r: 0 };
+    x.r++; if (u.status === 'occupied') x.o++;
+    counts.set(u.unitTypeId, x);
+  }
+  for (const [unitTypeId, x] of counts) {
+    const day = localDate(at, sites.get(x.siteId)!.timeZone);
+    await tx.insert(s.occupancySnapshot).values({ orgId, siteId: x.siteId, unitTypeId, day, occupied: x.o, rentable: x.r })
+      .onConflictDoUpdate({ target: [s.occupancySnapshot.orgId, s.occupancySnapshot.unitTypeId, s.occupancySnapshot.day], set: { occupied: x.o, rentable: x.r } });
+  }
+  return counts.size;
+}
+

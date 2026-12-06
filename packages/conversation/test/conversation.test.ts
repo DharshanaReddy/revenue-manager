@@ -213,3 +213,22 @@ describe('explanations', () => {
     expect(recs.map(r => r.explanation)).toContain("Unit 200 (10×10) pays £95; suggest +£9.");
   });
 });
+
+describe('new-customer prices in chat', () => {
+  beforeEach(() => setup());
+  it('"approve street rates" shows the changes, needs a YES, then approves them; a viewer cannot', async () => {
+    expect((await say('approve street rates')).text).toMatch(/No new-customer price changes are waiting/);
+    await withOrg(db, org, async o => { const c: W.Ctx = { o, actor: { kind: 'user', userId: 'owner' }, now }; await W.enableStreetPricing(c); await W.startStreetPlan(c, 'manual'); });
+    const r = await say('approve street rates');
+    expect(r.parts.find(p => p.type === 'card')).toMatchObject({ title: 'Change 1 new-customer price?', lines: ['10×10 at Site A: £129 → £132', 'Tenants already renting are not affected'] });
+    expect((await withOrg(db, org, o => o.tx.select().from(s.streetRecommendation)))[0]!.status).toBe('pending_approval');
+    expect((await say('yes')).text).toMatch(/1 new-customer price approved/);
+    expect((await withOrg(db, org, o => o.tx.select().from(s.streetRecommendation)))[0]!.status).toBe('approved');
+    expect((await say('show street rates')).text).toMatch(/No new-customer price changes are waiting/);
+  });
+  it('a viewer can ask but not decide', async () => {
+    await withOrg(db, org, async o => { const c: W.Ctx = { o, actor: { kind: 'user', userId: 'owner' }, now }; await W.enableStreetPricing(c); await W.startStreetPlan(c, 'manual'); });
+    expect((await say('show street rates', as('viewer'))).text).toMatch(/10×10 at Site A: raise/);
+    expect((await say('approve street rates', as('viewer'))).text).toMatch(/Only an owner or manager/);
+  });
+});
