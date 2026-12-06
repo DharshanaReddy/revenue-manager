@@ -75,6 +75,23 @@ test('history and the weekly report show the approvals', async () => {
   await expect(page.getByText('Scheduled')).toBeVisible();
 });
 
+test('new-customer prices, unit mix and offer settings show, and change nothing until switched on', async () => {
+  await page.goto('/street-rates');
+  await expect(page.getByRole('heading', { name: 'New-customer prices' })).toBeVisible();
+  await page.goto('/unit-mix');
+  await expect(page.getByRole('heading', { name: 'Unit mix' })).toBeVisible();
+  await expect(page.getByText('nothing is ever changed for you')).toBeVisible();
+  await page.goto('/settings');
+  await expect(page.getByRole('heading', { name: 'Retention offers' })).toBeVisible();
+  await expect(page.getByLabel('Make retention offers')).not.toBeChecked();
+});
+
+test('a made-up offer link shows nothing and is kept out of search', async () => {
+  await page.goto('/offer/00000000-0000-0000-0000-000000000000.00000000-0000-0000-0000-000000000000.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA');
+  await expect(page.getByRole('heading', { name: "This link isn't valid" })).toBeVisible();
+  await expect(page.locator('meta[name="robots"]')).toHaveAttribute('content', /noindex/);
+});
+
 test('an unknown or used email link does nothing', async () => {
   await page.goto('/l/abcdefghijklmnopqrstuvwxyz');
   await expect(page.getByRole('heading', { name: /expired or was already used/ })).toBeVisible();

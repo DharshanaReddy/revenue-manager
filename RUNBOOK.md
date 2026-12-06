@@ -18,7 +18,7 @@ Without `DATABASE_URL` (local development only), data lives in `.data/` and the 
 | Variable | Required | Meaning |
 |---|---|---|
 | `AUTH_SECRET` | yes | 32+ random characters. Changing it signs everyone out |
-| `APP_URL` | yes | Public address, e.g. `https://app.example.com`. Used for links and the origin check on chat |
+| `APP_URL` | yes | Public address, e.g. `https://app.example.com`. Used for links, tenant offer links, and the origin check on chat |
 | `DATABASE_URL` | production | Postgres connection |
 | `CLIENT_IP_HEADER` | behind a proxy | Header your proxy **sets** to the client address (default `x-forwarded-for`). If clients can set it themselves, they can dodge rate limits |
 | `ANTHROPIC_API_KEY` | no | Without it, exact commands and buttons still work; looser wording gets the help reply |
@@ -31,18 +31,20 @@ Not connected yet, so these parts wait rather than pretend: tenant notice email 
 
 Every 5 minutes, for each organization (each step is safe to repeat):
 1. Monday from 06:00 in the business's time zone: make the weekly plan (once a week) and queue "new plan ready" plus a reminder at the halfway point.
-2. Expire plans past their approval deadline.
-3. Send notices that are due (only once a tenant email provider is connected).
+2. Expire plans past their approval deadline, street-rate suggestions, and retention offers past their closing date (or whose increase stopped).
+   Monday from 06:00, also: make the week's new-customer price suggestions (if switched on). Approved ones are applied every pass.
+   The first Monday of the month from 08:00: queue the unit-mix message.
+3. Send notices that are due (only once a tenant email provider is connected). Then make and send retention offers for notices that went out (needs the email provider, `APP_URL` and `AUTH_SECRET`).
 4. Apply rent changes due today (revalidated again first).
 5. Look for alerts: failed rent changes, failed notices, out-of-date data, dropped increases.
 6. Monday from 08:00: queue the weekly report.
 7. Send owner messages that are due, respecting quiet hours and one non-urgent message a day.
 
-Daily at 03:15 UTC, also: record outcomes at 90 and 180 days, calibrate move-out estimates once there is enough data, and queue "proven lift" news.
+Daily at 03:15 UTC, also: record occupancy per size, record outcomes at 90 and 180 days, calibrate move-out estimates once there is enough data, and queue "proven lift" news.
 
 ## Webhooks
 
-- Webhook signing secrets are stored encrypted with a key derived from `AUTH_SECRET`. **Changing `AUTH_SECRET` breaks every saved webhook secret**: owners must re-create connections and the incoming secret.
+- Webhook signing secrets are stored encrypted with a key derived from `AUTH_SECRET`. **Changing `AUTH_SECRET` breaks every saved webhook secret**: owners must re-create connections and the incoming secret. It also invalidates every retention-offer link already emailed to tenants (their links are signed with it).
 - Outgoing deliveries only go to https addresses on the public internet, checked when saved and again before every send. Failed deliveries retry for about two days, then show as failed in Settings → Connections with a Retry button.
 - Incoming events: `POST /api/events/in/<organization id>`, signed; see docs/events.md. Refusals are logged as `inbound_event.refused` with the reason.
 
@@ -96,7 +98,8 @@ Counters reset when a process restarts. The worker's counters are in its logs on
 
 ## Known gaps
 
-- Real providers for tenant email, owner email, WhatsApp and storage software are not connected.
+- Real providers for tenant email, owner email, WhatsApp, SMS, speech-to-text and storage software are not connected.
+- SMS opt-out: confirm the provider's own STOP handling and the rules in your launch country before going live; this code unlinks the number and sends nothing back.
 - Deployment packaging (Dockerfiles) is not written. The production build traces the whole repository because migrations and prompts are found by walking up from the working directory; set this right when packaging.
 - Not tested against a real Postgres server, including two workers at once (Docker was not available).
 - Rate limits are per instance (see above).

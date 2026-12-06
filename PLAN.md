@@ -283,3 +283,9 @@ Main risks: date and notice logic, isolation, intent accuracy, and overstating e
 **D43. Unit-mix advice is suggestions only**, sent monthly with "Interested / Not now / Show the numbers". Never acted on automatically.
 
 **D44. SMS and WhatsApp voice notes** are built against fakes. Transcription needs a speech-to-text provider that isn't chosen yet; the code takes a transcriber interface and nothing is transcribed without one. Transcribed text goes through the same parser and confirmations as typed text.
+
+**Built for Phase 2, choices made within D39-D44** (for review at the checkpoint):
+- Retention offers go by email only, since the tenant chooses on a linked page; tenants without email are not assigned to either group. The confirmation letter uses the owner's correction-letter template. Confirming an offer is owner only. Offers close 7 days before the new rent starts and need at least 7 days open. If the new rent has already started, confirming is refused and the owner changes it in their own system.
+- A confirmed prepay offer lowers the increase in place; the outgoing `revenue.increase_notice_sent` event is not sent again with the lower rent (no new event type was invented).
+- SMS opt-out words unlink the number and do not pause pricing; PAUSE pauses over SMS. Unknown numbers get no SMS reply. Voice notes over 2 minutes are refused.
+

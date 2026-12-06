@@ -59,6 +59,13 @@ The LLM runs on claude-opus-5-5 at low effort with Anthropic's automatic refusal
 - **Seasonal timing:** each site's move-out profile from its own history; increases avoid high and owner-chosen months by starting later (up to 45 days) or waiting for a later plan. The forecast uses the month's factor.
 - **Better letters:** owner-approved value points (AI can only tidy the owner's own words), a market line shown only when true, locked rents/dates/contacts, preview with a real increase, and a Plain vs Value-framed test with results at 90 days (Settings → Tenant letters; Results).
 
+## Phase 2
+
+- **New-customer prices** (`/street-rates`, off until the owner switches it on): each Monday, a suggestion per size from occupancy, its four-week trend, days units sit empty, and enquiries sent from another system. Within the owner's limits per size (default ±15% of today's price) and at most 3% a week. Every change needs approval; systems we can't write to get a task. Daily occupancy snapshots feed a comparison with sizes that didn't change, labelled "not proof of cause".
+- **Unit mix** (`/unit-mix`, and a monthly message): occupancy, six-month trend, days empty, rent per sq ft and missed enquiries per size; sizes full or empty for three months; ideas for converting empty large units into smaller ones, with the assumptions shown and a payback calculator for the owner's own conversion cost. Suggestions only.
+- **Retention offers** (Settings → Retention offers, off until set up): after an increase notice goes out by email, medium- and high-risk tenants are split at random into offered and not offered. An offer is a smaller increase for prepaying N months (the owner sets N and the share of the increase still paid; there are no defaults), or a move to the cheapest smaller free size priced below the new rent. The tenant chooses on a page linked from the email; opening it changes nothing. A choice makes a task, and the original increase stands until the owner confirms. Then the smaller rent replaces it, or a move cancels it, and a letter goes out using the owner's correction-letter wording. Offers close a week before the new rent starts. Move-outs at 90 days are compared for everyone assigned, whether or not they accepted.
+- **SMS and voice notes** (against fakes only): owners can link a number for text messages and choose it in Settings. Over SMS, STOP and the other opt-out words only stop texts to that number; they never pause pricing, so the owner texts PAUSE instead. Unknown numbers get no reply. WhatsApp voice notes need a speech-to-text provider (none is chosen); without one, the owner is asked to type. A transcript goes through the same parser and confirmations, and the reply starts with what was heard.
+
 ## Marketing site
 
 `/` is the public landing page (the app itself starts at `/chat`). It has the hero and free-rent-check call to action, the "Meet your AI employees" demo built from the real chat components (scripts in `apps/web/app/(marketing)/demo-scripts.ts`, one per employee; it respects reduced motion), how it works, what-if, proven lift, control, data, a rent-check sample calculated from the built-in example, team hand-offs, seasonal timing, letters, and FAQs. SEO metadata, Open Graph image, `sitemap.xml` and `robots.txt` (the app and links are kept out of search).
@@ -92,7 +99,8 @@ Risk weights and move-out probabilities are placeholders, not research. Public h
 
 - The pg-boss worker has not run: it needs Node 22.12+ and a Postgres server (this machine has Node 20 and no Docker). The jobs it runs are tested; locally the dev server runs them.
 - No tenant email provider, so approved notices wait and nothing is applied in the demo.
-- Real WhatsApp and email providers: only fakes. No webhook routes until a provider is chosen.
+- Real WhatsApp, SMS, speech-to-text and email providers: only fakes. No webhook routes until a provider is chosen.
+- Retention offers need a tenant email provider and `APP_URL`, so the demo makes none. The tenant's offer page was checked in the browser only with an invalid link; the offer flow itself is covered by tests.
 - Onboarding screens (create a business, add sites, upload CSVs, confirm notice periods, notice wording). The demo is created by `dev:setup`.
 - Deployment packaging (Dockerfiles); rate limits are per instance (see the runbook).
 - Concurrency across real connections: locks are written but PGlite has one connection.
