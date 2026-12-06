@@ -14,7 +14,7 @@ export * as s from './schema.ts';
 export * as authTables from './auth-schema.ts';
 export * as chat from './chat-schema.ts';
 export * as ev from './events-schema.ts';
-export type { Role, RecStatus, StreetStatus } from './schema.ts';
+export type { Role, RecStatus, StreetStatus, OfferStatus, OfferChoice } from './schema.ts';
 
 type AnyDb = PgDatabase<PgQueryResultHKT, typeof schema>;
 /** Unscoped handle. Only for migrations, auth lookups, creating organizations, and listing organization IDs for the worker. */

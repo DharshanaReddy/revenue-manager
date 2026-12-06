@@ -7,7 +7,7 @@ import { listOrgIds, s, withOrg, type RootDb } from '@stowly/db';
 import { deliverDue, type EmailChannel, type WhatsAppChannel } from '@stowly/messaging';
 import { deliverEvents } from '@stowly/events';
 import type { Logger } from '@stowly/ops';
-import { applyDue, applyStreetDue, calibrateOrg, emitWeeklyMetrics, expireOld, expireStreet, isWorkflowError, recordOccupancy, recordOutcomes, sendDueNotices, startRun, startStreetPlan, type Ctx, type TenantMailer } from '@stowly/workflows';
+import { applyDue, applyStreetDue, calibrateOrg, emitWeeklyMetrics, expireOffers, expireOld, expireStreet, isWorkflowError, recordOccupancy, recordOutcomes, sendDueNotices, sendDueOffers, startRun, startStreetPlan, type Ctx, type OfferLinks, type TenantMailer } from '@stowly/workflows';
 
 export interface JobDeps {
   db: RootDb; now: () => Date; log: Logger; connector: StorageConnector;
@@ -18,8 +18,10 @@ export interface JobDeps {
   whatsapp?: WhatsAppChannel; email?: EmailChannel;
   /** Key material for webhook secrets (AUTH_SECRET). Without it, no webhooks are sent. */
   master?: string; fetch?: typeof fetch; resolve?: (host: string) => Promise<string[]>;
+  /** Where tenants accept retention offers (D42). Without it, or without a mailer, no offers are sent. */
+  offerLinks?: OfferLinks;
 }
-export interface TickResult { streetSuggestions: number; streetApplied: number; webhooksDelivered: number; orgs: number; runs: number; expired: number; noticesSent: number; noticesFailed: number; applied: number; applyFailed: number; alerts: number; reports: number; delivered: number; errors: number }
+export interface TickResult { offersSent: number; streetSuggestions: number; streetApplied: number; webhooksDelivered: number; orgs: number; runs: number; expired: number; noticesSent: number; noticesFailed: number; applied: number; applyFailed: number; alerts: number; reports: number; delivered: number; errors: number }
 
 /** The weekly plan is made from 06:00 on Monday and the weekly report from 08:00, in the business's own time zone. */
 export const WEEKLY = { weekday: 1, planHour: 6, reportHour: 8 } as const;
@@ -36,7 +38,7 @@ const sys = (o: Ctx['o'], now: Date): Ctx => ({ o, actor: { kind: 'system' }, no
  * Runs every few minutes (frequent work) and once a day with `daily` (outcomes, calibration, wins).
  */
 export async function tick(d: JobDeps, opts: { daily?: boolean } = {}): Promise<TickResult> {
-  const r: TickResult = { streetSuggestions: 0, streetApplied: 0, webhooksDelivered: 0, orgs: 0, runs: 0, expired: 0, noticesSent: 0, noticesFailed: 0, applied: 0, applyFailed: 0, alerts: 0, reports: 0, delivered: 0, errors: 0 };
+  const r: TickResult = { offersSent: 0, streetSuggestions: 0, streetApplied: 0, webhooksDelivered: 0, orgs: 0, runs: 0, expired: 0, noticesSent: 0, noticesFailed: 0, applied: 0, applyFailed: 0, alerts: 0, reports: 0, delivered: 0, errors: 0 };
   const now = d.now();
   for (const orgId of await listOrgIds(d.db)) {
     r.orgs++;
@@ -68,12 +70,17 @@ export async function tick(d: JobDeps, opts: { daily?: boolean } = {}): Promise<
       const sp = await step('street', () => withOrg(d.db, orgId, async o => { const p = await startStreetPlan(sys(o, now), 'schedule'); if (p?.created) await queueStreetPlan(sys(o, now), p.period); return p; }));
       if (sp?.created) r.streetSuggestions += sp.created;
     }
-    r.expired += (await step('expire', () => withOrg(d.db, orgId, async o => (await expireOld(sys(o, now))) + (await expireStreet(sys(o, now)))))) ?? 0;
+    r.expired += (await step('expire', () => withOrg(d.db, orgId, async o => (await expireOld(sys(o, now))) + (await expireStreet(sys(o, now))) + (await expireOffers(sys(o, now)))))) ?? 0;
     const sa = await step('street_apply', () => applyStreetDue(d.db, orgId, d.connector, now));
     if (sa) r.streetApplied += sa.applied;
     if (d.mailer) {
       const n = await step('notices', () => sendDueNotices(d.db, orgId, d.mailer!, now));
       if (n) { r.noticesSent += n.sent; r.noticesFailed += n.failed; if (n.failed) log.event('notice.failed', { count: n.failed }); }
+    }
+    // Retention offers (D42): only after notices, and only with somewhere for tenants to accept.
+    if (d.mailer && d.offerLinks) {
+      const o = await step('offers', () => sendDueOffers(d.db, orgId, d.mailer!, d.offerLinks!, now));
+      if (o) r.offersSent += o.sent;
     }
     const a = await step('apply', () => applyDue(d.db, orgId, d.connector, now));
     if (a) { r.applied += a.applied; r.applyFailed += a.failed; if (a.failed) log.event('apply.failed', { count: a.failed }); }

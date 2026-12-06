@@ -130,7 +130,7 @@ export const noticeTemplate = pgTable('notice_template', {
 
 export const notice = pgTable('notice', {
   id: id(), orgId: org(), runId: text().notNull(), siteId: text().notNull(), tenantId: text().notNull(), templateId: text().notNull(),
-  kind: text().$type<'increase' | 'correction'>().notNull(), batchKey: text().notNull(), channel: text().$type<'email' | 'mail'>().notNull(), body: text().notNull(), subject: text().notNull(),
+  kind: text().$type<'increase' | 'correction' | 'offer_confirmation'>().notNull(), batchKey: text().notNull(), channel: text().$type<'email' | 'mail'>().notNull(), body: text().notNull(), subject: text().notNull(),
   status: text().$type<'queued' | 'accepted' | 'bounced' | 'failed' | 'awaiting_mail' | 'mailed' | 'superseded'>().notNull(),
   attempts: integer().notNull().default(0), nextAttemptAt: at(), providerId: text(), lastError: text(), sentAt: at(), createdAt: now(),
   /** Notice-style experiment (D36): which style, whether it was randomly assigned, and its stratum (site and risk band). */
@@ -178,3 +178,18 @@ export const streetRateChange = pgTable('street_rate_change', {
   id: id(), orgId: org(), unitTypeId: text().notNull(), oldRate: money(), newRate: money().notNull(), on: day().notNull(), source: text().$type<'this_product' | 'imported'>().notNull(), recommendationId: text(), createdAt: now(),
 });
 
+
+export type OfferStatus = 'not_offered' | 'queued' | 'sent' | 'failed' | 'accepted' | 'confirmed' | 'not_taken' | 'expired' | 'withdrawn';
+export type OfferChoice = { kind: 'prepay'; months: number; newRent: number; upfront: number } | { kind: 'move'; unitTypeId: string; label: string; newRent: number };
+/**
+ * Retention offers (D42). One row per eligible increase, offered or not, so the two groups can be compared.
+ * The original increase stands until the owner confirms an accepted offer.
+ */
+export const retentionOffer = pgTable('retention_offer', {
+  id: id(), orgId: org(), recommendationId: text().notNull(), leaseId: text().notNull(), tenantId: text().notNull(), siteId: text().notNull(), runId: text().notNull(),
+  group: text('group_name').$type<'offered' | 'not_offered'>().notNull(), stratum: text().notNull(), randomized: boolean().notNull(),
+  options: jsonb().$type<OfferChoice[]>().notNull(), chosen: jsonb().$type<OfferChoice>(), status: text().$type<OfferStatus>().notNull(), closesOn: day().notNull(),
+  attempts: integer().notNull().default(0), nextAttemptAt: at(), providerId: text(), lastError: text(), sentAt: at(), acceptedAt: at(),
+  decidedBy: text(), decidedAt: at(), letterId: text(), version: text().notNull(), createdAt: now(),
+}, t => [unique().on(t.orgId, t.id), unique().on(t.orgId, t.recommendationId),
+  foreignKey({ columns: [t.orgId, t.recommendationId], foreignColumns: [recommendation.orgId, recommendation.id] })]);

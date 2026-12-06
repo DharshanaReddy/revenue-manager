@@ -54,6 +54,12 @@ export const SettingsSchema = z.strictObject({
   street_pricing_enabled: z.boolean().default(false),
   street_max_week_pct: pct(0.5, 20).default(3),
   street_min_change_pct: pct(0, 10).default(0.5),
+  /** Retention offers (D42): off until the owner sets them up. Prepay terms have no default: the owner chooses them. */
+  offers_enabled: z.boolean().default(false),
+  offer_prepay_months: z.number().int().min(1).max(24).nullable().default(null),
+  /** Share of the increase a prepaying tenant still pays, in percent. */
+  offer_prepay_keep_pct: pct(0, 99).nullable().default(null),
+  offer_move_enabled: z.boolean().default(false),
 });
 export type Settings = z.infer<typeof SettingsSchema>;
 export const defaultSettings = (): Settings => SettingsSchema.parse({});

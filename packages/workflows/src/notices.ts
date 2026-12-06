@@ -232,7 +232,7 @@ export async function markBounced(c: Ctx, noticeId: string): Promise<void> {
   const [n] = await c.o.tx.update(s.notice).set({ status: 'bounced' }).where(and(eq(s.notice.id, noticeId), eq(s.notice.status, 'accepted'))).returning();
   if (!n) return;
   await log(c, 'alert.notice_bounced', 'notice', noticeId);
-  if (n.kind === 'correction') { await openTask(c, { kind: 'mail_notice', noticeId, dedupeKey: `mail:${noticeId}` }); return; }
+  if (n.kind !== 'increase') { await openTask(c, { kind: 'mail_notice', noticeId, dedupeKey: `mail:${noticeId}` }); return; }
   for (const r of await c.o.tx.select().from(s.recommendation).where(eq(s.recommendation.noticeId, noticeId))) {
     if (r.status === 'notice_sent') await transition(c, r, 'notice_failed', { statusReason: 'BOUNCED' });
     else if (r.status === 'awaiting_manual_apply' || (r.status === 'held' && r.heldFrom !== 'approved')) await transition(c, r, 'invalidated', { statusReason: 'BOUNCED' });

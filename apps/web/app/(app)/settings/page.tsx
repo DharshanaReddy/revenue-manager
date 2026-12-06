@@ -2,7 +2,8 @@ import { Fragment } from 'react';
 import { and, desc, eq } from 'drizzle-orm';
 import { exponentOf, localDate } from '@stowly/core';
 import { chat, ev, s } from '@stowly/db';
-import { getOrg, loadSettings, siteSeasons, valuePoints } from '@stowly/workflows';
+import { getOrg, loadSettings, offerResults, siteSeasons, valuePoints } from '@stowly/workflows';
+import { Offers, type OffersView } from './offers.tsx';
 import { Notices, type NoticeView } from './notices.tsx';
 import { Season, type SeasonView } from './season.tsx';
 import { Badge, Card } from '@/components/ui.tsx';
@@ -38,7 +39,10 @@ export default async function SettingsPage() {
     const [tpl] = juris ? await c.o.tx.select().from(s.noticeTemplate).where(and(eq(s.noticeTemplate.jurisdiction, juris), eq(s.noticeTemplate.kind, 'increase'))).orderBy(desc(s.noticeTemplate.version)).limit(1) : [];
     const notices: NoticeView = { points: await valuePoints(c), mode: st.notice_style_mode, marketLine: st.market_line,
       template: juris ? { jurisdiction: juris, subject: tpl?.subject ?? 'About your storage unit', greeting: tpl?.greeting ?? '', closing: tpl?.closing ?? '', requiredWording: tpl?.requiredWording ?? '' } : null };
-    return { org, st, sites, pref, m, endpoints, hasInbound, seasons, notices };
+    const or = await offerResults(c);
+    const offers: OffersView = { enabled: st.offers_enabled, months: st.offer_prepay_months, keep: st.offer_prepay_keep_pct, move: st.offer_move_enabled,
+      counts: { offered: or.groups.offered, notOffered: or.groups.notOffered, accepted: or.counts.accepted, confirmed: or.counts.confirmed }, result: or.analysis };
+    return { org, st, sites, pref, m, endpoints, hasInbound, seasons, notices, offers };
   });
   const links = await db.select().from(chat.channelIdentity).where(and(eq(chat.channelIdentity.userId, d.m.userId), eq(chat.channelIdentity.memberOrgId, d.m.orgId)));
   const isOwner = d.m.role === 'owner', canManage = isOwner || d.m.role === 'manager';
@@ -67,6 +71,7 @@ export default async function SettingsPage() {
         </div>
       </Card>
       {isOwner && <Card title="Tenant letters"><Notices v={d.notices} /></Card>}
+      {isOwner && <Card title="Retention offers"><Offers v={d.offers} /></Card>}
       {isOwner && <Card title="Connections"><Connections endpoints={d.endpoints} types={SUBSCRIBABLE} hasInbound={d.hasInbound} inboundUrl={`${(await app()).baseUrl}/api/events/in/${d.m.orgId}`} /></Card>}
       {isOwner && <Card title="Tenant data requests"><TenantData /></Card>}
       <Card title="Sites">

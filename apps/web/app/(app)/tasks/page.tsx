@@ -4,7 +4,8 @@ import { s } from '@stowly/db';
 import { getOrg } from '@stowly/workflows';
 import { Card } from '@/components/ui.tsx';
 import { asMember } from '@/lib/session.ts';
-import { DoneButton, ReviewButtons, StreetDoneButton } from './done-button.tsx';
+import { DoneButton, OfferButtons, ReviewButtons, StreetDoneButton } from './done-button.tsx';
+import type { OfferChoice } from '@stowly/db';
 
 export const dynamic = 'force-dynamic';
 const KIND = { apply_rent: 'Change the rent in your system', restore_rent: 'Change the rent back in your system', mail_notice: 'Post the notice letter', fresh_data: 'Upload fresh data', review_signal: 'Decide: undo or keep this increase', street_rate: 'Change a new-customer price in your system', offer: 'Arrange a retention offer' } as const;
@@ -31,10 +32,12 @@ export default async function Tasks() {
                 <p className="font-medium">{KIND[t.kind]}{u ? ` · unit ${u.externalId}` : ''}</p>
                 {t.kind === 'review_signal' && <p className="text-sm text-stone-600">{SIGNAL[(t.detail as { signal?: string } | null)?.signal ?? ''] ?? 'Another system flagged this tenant.'} Undo sends a correction letter.</p>}
                 {t.kind === 'street_rate' && <p className="text-sm text-stone-600">{(() => { const x = t.detail as { unitType: string; site: string; from: number; to: number }; return `${x.unitType} at ${x.site}: from ${money(x.from)} to ${money(x.to)}`; })()}</p>}
-                {r && t.kind !== 'review_signal' && <p className="text-sm text-stone-600">{t.kind === 'restore_rent' ? `Set it back to ${money(r.currentRent)}` : `Set it to ${money(r.proposedRent)} from ${r.effectiveDate ?? 'the effective date'}`}</p>}
+                {r && t.kind === 'offer' && <p className="text-sm text-stone-600">{(() => { const x = (t.detail as { choice: OfferChoice }).choice; return x.kind === 'prepay' ? `The tenant chose to prepay ${x.months} months (${money(x.upfront)}) for a new rent of ${money(x.newRent)} instead of ${money(r.proposedRent)}. Take the payment, then confirm before ${r.effectiveDate}.` : `The tenant chose to move to a ${x.label} at ${money(x.newRent)} instead of their increase to ${money(r.proposedRent)}. Arrange the move in your system, then confirm before ${r.effectiveDate}.`; })()}</p>}
+                {r && t.kind !== 'review_signal' && t.kind !== 'offer' && <p className="text-sm text-stone-600">{t.kind === 'restore_rent' ? `Set it back to ${money(r.currentRent)}` : `Set it to ${money(r.proposedRent)} from ${r.effectiveDate ?? 'the effective date'}`}</p>}
               </div>
               {r && t.kind === 'apply_rent' && <DoneButton recId={r.id} />}
               {r && t.kind === 'review_signal' && <ReviewButtons taskId={t.id} recId={r.id} />}
+              {r && t.kind === 'offer' && <OfferButtons offerId={(t.detail as { offerId: string }).offerId} done={(t.detail as { choice: OfferChoice }).choice.kind === 'prepay' ? 'Have you taken the prepayment?' : 'Have you arranged the move?'} />}
               {t.kind === 'street_rate' && <StreetDoneButton id={(t.detail as { streetRecommendationId: string }).streetRecommendationId} />}
             </li>
           ))}</ul>

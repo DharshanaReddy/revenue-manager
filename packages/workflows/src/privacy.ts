@@ -30,12 +30,13 @@ export async function exportTenant(c: Ctx, tenantId: string) {
   const ids = leases.map(l => l.id);
   const units = ids.length ? await tx.select().from(s.unit).where(inArray(s.unit.id, leases.map(l => l.unitId))) : [];
   const any = <T>(xs: T[]) => (ids.length ? xs : []);
-  const [history, recs, notices, outcomes, holdout] = await Promise.all([
+  const [history, recs, notices, outcomes, holdout, offers] = await Promise.all([
     ids.length ? tx.select().from(s.rateHistory).where(inArray(s.rateHistory.leaseId, ids)) : [],
     tx.select().from(s.recommendation).where(eq(s.recommendation.tenantId, tenantId)),
     tx.select().from(s.notice).where(eq(s.notice.tenantId, tenantId)),
     ids.length ? tx.select().from(s.outcome).where(inArray(s.outcome.leaseId, ids)) : [],
     tx.select().from(s.holdoutAssignment).where(eq(s.holdoutAssignment.tenantId, tenantId)),
+    tx.select().from(s.retentionOffer).where(eq(s.retentionOffer.tenantId, tenantId)),
   ]);
   await log(c, 'tenant.exported', 'tenant', tenantId);
   return {
@@ -46,6 +47,7 @@ export async function exportTenant(c: Ctx, tenantId: string) {
     increases: recs.map(r => ({ id: r.id, leaseId: r.leaseId, createdForPlan: r.runId, currentRent: r.currentRent, proposedRent: r.proposedRent, status: r.status, reason: r.statusReason, explanation: r.explanation, riskBand: r.riskBand, effectiveDate: r.effectiveDate, decidedAt: r.decidedAt, appliedAt: r.appliedAt })),
     notices: notices.map(n => ({ id: n.id, kind: n.kind, channel: n.channel, status: n.status, subject: n.subject, body: n.body, sentAt: n.sentAt })),
     measurement: holdout.map(h => ({ plan: h.runId, leaseId: h.leaseId, group: h.group === 'control' ? 'held back' : 'eligible for increase', from: h.startsOn, to: h.endsOn })),
+    offers: offers.map(o => ({ id: o.id, increase: o.recommendationId, group: o.group, options: o.options, chosen: o.chosen, status: o.status, closesOn: o.closesOn, sentAt: o.sentAt, acceptedAt: o.acceptedAt })),
     outcomes: any(outcomes).map(o => ({ leaseId: o.leaseId, afterDays: o.checkpoint, stillTenant: o.stillTenant, rentBilled: o.rentBilled, movedOutDate: o.movedOutDate })),
     notes: 'Amounts are in minor units (for example pence or cents). Rent history and leases come from your own system and are kept for the measurement unless you remove them there.',
   };

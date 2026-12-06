@@ -29,6 +29,7 @@ const deps: JobDeps = {
   mailer: null,
   llm: process.env.ANTHROPIC_API_KEY ? new AnthropicLlm() : null,
   master: process.env.AUTH_SECRET,
+  offerLinks: process.env.AUTH_SECRET && process.env.APP_URL ? { baseUrl: process.env.APP_URL, secret: process.env.AUTH_SECRET } : undefined,
 };
 
 const boss = new PgBoss(url);

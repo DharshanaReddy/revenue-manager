@@ -16,3 +16,4 @@ export * from './seasons.ts';
 export * from './notice-styles.ts';
 export * from './street.ts';
 export * from './unit-mix.ts';
+export * from './offers.ts';

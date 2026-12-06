@@ -639,3 +639,96 @@ describe('street rates', () => {
     expect(cmp).toMatchObject({ label: '10×10', change: 300, thisDeltaPts: -25, othersDeltaPts: 0, matched: 1 });
   });
 });
+
+describe('retention offers', () => {
+  const LINKS = { baseUrl: 'https://app.example.test', secret: 'test-secret' };
+  const offers = () => run(SEND, async c => (await c.o.tx.select().from(s.retentionOffer)).sort((a, b) => (a.leaseId < b.leaseId ? -1 : 1)));
+  const highRisk = () => run(SEND, c => c.o.tx.update(s.recommendation).set({ riskBand: 'high' }));
+  const prepay = () => run(SEND, c => W.setOfferSettings(c, { enabled: true, prepayMonths: 6, prepayKeepPct: 50, moveEnabled: false }));
+  const offered = async () => (await offers()).filter(o => o.group === 'offered');
+
+  it('are off until the owner sets them up, and the prepay terms have no default', async () => {
+    await setup({ n: 4 }); await noticed(); await highRisk();
+    expect(await run(SEND, c => W.createOffers(c))).toBe(0);
+    expect(await code(run(SEND, c => W.setOfferSettings(c, { enabled: true, prepayMonths: 6, prepayKeepPct: null, moveEnabled: false })))).toBe('INVALID');
+    expect(await code(run(SEND, c => W.setOfferSettings(c, { enabled: true, prepayMonths: null, prepayKeepPct: null, moveEnabled: false })))).toBe('INVALID');
+    expect(await code(run(SEND, c => W.setOfferSettings(c, { enabled: true, prepayMonths: 6, prepayKeepPct: 50, moveEnabled: false }), { kind: 'user', userId: 'manager' }))).toBe('FORBIDDEN');
+  });
+  it('only medium- and high-risk tenants; half get an offer at random, by email with a signed link', async () => {
+    await setup({ n: 4 }); await noticed(); await prepay();
+    expect(await run(SEND, c => W.createOffers(c))).toBe(0); // all low risk
+    await highRisk();
+    expect(await W.sendDueOffers(db, org, mailer, LINKS, SEND)).toEqual({ sent: 2, failed: 0 });
+    const all = await offers();
+    expect(all.map(o => o.group).sort()).toEqual(['not_offered', 'not_offered', 'offered', 'offered']);
+    const [rec] = await recs();
+    expect(all[0]!.options).toEqual([{ kind: 'prepay', months: 6, newRent: 9500 + Math.floor((rec!.proposedRent - 9500) / 200) * 100, upfront: 6 * (9500 + Math.floor((rec!.proposedRent - 9500) / 200) * 100) }]);
+    const mail = mailer.sent.filter(m => m.idempotencyKey.startsWith('offer:'));
+    expect(mail).toHaveLength(2);
+    expect(mail[0]!.body).toMatch(/Option 1: pay 6 months in advance/);
+    expect(mail[0]!.body).toMatch(/If you don't choose an option, the new rent in our letter stands/);
+    expect(mail[0]!.body).not.toMatch(/Secret Name/);
+    const token = /\/offer\/(\S+)/.exec(mail[0]!.body)![1]!;
+    expect(W.readOfferToken(LINKS.secret, token)).toEqual({ orgId: org, offerId: expect.any(String) });
+    expect(W.readOfferToken('other-secret', token)).toBeNull();
+    expect(W.readOfferToken(LINKS.secret, token.slice(0, -1) + (token.endsWith('A') ? 'B' : 'A'))).toBeNull();
+    expect(await W.sendDueOffers(db, org, mailer, LINKS, SEND)).toEqual({ sent: 0, failed: 0 });
+  });
+  it('accepting makes a task and changes nothing; the owner confirms, the smaller increase replaces the original, and a letter goes out', async () => {
+    await setup({ n: 4 }); await noticed(); await highRisk(); await prepay();
+    await W.sendDueOffers(db, org, mailer, LINKS, SEND);
+    const [o] = await offered();
+    const before = (await recs()).find(r => r.id === o!.recommendationId)!;
+    expect(await run(SEND, c => W.acceptOffer(c, o!.id, 'move'))).toBe('closed'); // not an option here
+    expect(await run(SEND, c => W.acceptOffer(c, o!.id, 'prepay'))).toBe('accepted');
+    expect(await run(SEND, c => W.acceptOffer(c, o!.id, 'prepay'))).toBe('already');
+    expect((await tasks()).filter(t => t.kind === 'offer')).toHaveLength(1);
+    expect((await recs()).find(r => r.id === before.id)!.proposedRent).toBe(before.proposedRent);
+    expect(await code(run(SEND, c => W.confirmOffer(c, o!.id, true), { kind: 'user', userId: 'manager' }))).toBe('FORBIDDEN');
+    await run(SEND, c => W.confirmOffer(c, o!.id, true));
+    const after = (await recs()).find(r => r.id === before.id)!;
+    expect(after).toMatchObject({ status: 'notice_sent', proposedRent: o!.options[0]!.newRent, editedFromRent: before.proposedRent, delta: o!.options[0]!.newRent - 9500 });
+    const [letter] = await run(SEND, c => c.o.tx.select().from(s.notice).where(eq(s.notice.kind, 'offer_confirmation')));
+    expect(letter).toMatchObject({ status: 'queued', channel: 'email' });
+    expect(letter!.body).toMatch(/^Hello\n\nThank you for paying 6 months in advance\. Your new rent for Unit .* will be £\d+ per month from 1 August 2026, instead of £\d+ as in our earlier letter\./);
+    expect(letter!.body).toMatch(/REQUIRED WORDING/);
+    expect((await offers()).find(x => x.id === o!.id)!.status).toBe('confirmed');
+    expect((await tasks()).find(t => t.kind === 'offer')!.status).toBe('done');
+    expect(await code(run(SEND, c => W.confirmOffer(c, o!.id, true)))).toBe('CONFLICT');
+  });
+  it('a move cancels the increase with a letter; "didn\'t happen" keeps it with a letter', async () => {
+    await setup({ n: 4 }); await noticed(); await highRisk();
+    await run(SEND, c => W.importData(c, { types: [{ siteId: 'A', label: '5×5', streetRate: 5000, area: null }], units: [{ siteId: 'A', unitId: '900', label: 'Unit 900 (5×5)', unitType: '5×5', status: 'vacant' }], dataAsOf: SEND }));
+    await run(SEND, c => W.setOfferSettings(c, { enabled: true, prepayMonths: null, prepayKeepPct: null, moveEnabled: true }));
+    await W.sendDueOffers(db, org, mailer, LINKS, SEND);
+    const [a, b] = await offered();
+    expect(a!.options).toEqual([{ kind: 'move', unitTypeId: expect.any(String), label: '5×5', newRent: 5000 }]);
+    await run(SEND, async c => { await W.acceptOffer(c, a!.id, 'move'); await W.acceptOffer(c, b!.id, 'move'); });
+    await run(SEND, async c => { await W.confirmOffer(c, a!.id, true); await W.confirmOffer(c, b!.id, false); });
+    const rs = await recs();
+    expect(rs.find(r => r.id === a!.recommendationId)).toMatchObject({ status: 'invalidated', statusReason: 'MOVED_TO_SMALLER_UNIT' });
+    expect(rs.find(r => r.id === b!.recommendationId)!.status).toBe('notice_sent');
+    const letters = (await run(SEND, c => c.o.tx.select().from(s.notice).where(eq(s.notice.kind, 'offer_confirmation')))).map(n => n.body);
+    expect(letters.some(x => /you are moving to a 5×5 unit at £50 per month\. The rent increase for Unit .* will not go ahead/.test(x))).toBe(true);
+    expect(letters.some(x => /We didn't complete the option you chose, so the new rent in our earlier letter stands/.test(x))).toBe(true);
+    expect((await offers()).filter(o => o.group === 'offered').map(o => o.status).sort()).toEqual(['confirmed', 'not_taken']);
+  });
+  it('closes a week before the new rent starts; a stopped increase withdraws its offer', async () => {
+    await setup({ n: 4 }); await noticed(); await highRisk(); await prepay();
+    await W.sendDueOffers(db, org, mailer, LINKS, SEND);
+    const [a, b] = await offered();
+    expect(a!.closesOn).toBe('2026-07-25');
+    await run(SEND, async c => { const [r] = await c.o.tx.select().from(s.recommendation).where(eq(s.recommendation.id, b!.recommendationId)); await W.transition(c, r!, 'invalidated', { statusReason: 'BOUNCED' }); });
+    expect(await run(new Date('2026-07-26T10:00:00Z'), c => W.acceptOffer(c, a!.id, 'prepay'))).toBe('closed');
+    expect(await run(new Date('2026-07-26T10:00:00Z'), c => W.expireOffers(c))).toBe(2);
+    expect((await offered()).map(o => o.status).sort()).toEqual(['expired', 'withdrawn']);
+  });
+  it('compares move-outs at 90 days for everyone assigned, offered or not', async () => {
+    await setup({ n: 4 }); await noticed(); await highRisk(); await prepay();
+    await W.sendDueOffers(db, org, mailer, LINKS, SEND);
+    const r = await run(SEND, c => W.offerResults(c));
+    expect(r.groups).toEqual({ offered: 2, notOffered: 2 });
+    expect(r.analysis.status).toBe('not_enough_data');
+    expect(r.counts.sent).toBe(2);
+  });
+});
