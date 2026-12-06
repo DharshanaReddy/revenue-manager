@@ -6,7 +6,9 @@ const id = () => text().primaryKey().default(sql`gen_random_uuid()::text`);
 const at = () => timestamp({ withTimezone: true, mode: 'date' });
 const now = () => at().notNull().defaultNow();
 
-export type Channel = 'in_app' | 'whatsapp' | 'email';
+export type Channel = 'in_app' | 'whatsapp' | 'email' | 'sms';
+/** Channels a person links with an address and a code. */
+export type LinkChannel = 'whatsapp' | 'email' | 'sms';
 
 /** One thread per owner per organization, across every channel. */
 export const conversation = pgTable('conversation', {
@@ -30,7 +32,7 @@ export const pendingConfirmation = pgTable('pending_confirmation', {
  * The organization-scoped role has no access to it.
  */
 export const channelIdentity = pgTable('channel_identity', {
-  id: id(), channel: text().$type<'whatsapp' | 'email'>().notNull(), address: text().notNull(), userId: text().notNull().references(() => appUser.id, { onDelete: 'cascade' }),
+  id: id(), channel: text().$type<LinkChannel>().notNull(), address: text().notNull(), userId: text().notNull().references(() => appUser.id, { onDelete: 'cascade' }),
   memberOrgId: text().notNull(), codeHash: text(), codeExpiresAt: at(), attempts: text().notNull().default('0'), verifiedAt: at(), createdAt: now(),
 }, t => [unique().on(t.channel, t.address, t.memberOrgId)]);
 

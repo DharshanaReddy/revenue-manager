@@ -9,15 +9,28 @@ export type WaOutbound =
   | { to: string; kind: 'text'; body: string }
   | { to: string; kind: 'buttons'; body: string; buttons: { id: string; title: string }[] }
   | { to: string; kind: 'template'; template: TemplateKey; name: string; language: string; params: string[] };
-/** What we receive, after the provider has checked the signature and parsed its own payload. */
-export interface WaInbound { id: string; from: string; text: string; at: Date }
+/** What we receive, after the provider has checked the signature and parsed its own payload. A voice note has `audio` and empty text. */
+export interface WaInbound { id: string; from: string; text: string; at: Date; audio?: { mediaId: string; mimeType: string; seconds: number | null } }
 
 export interface WhatsAppProvider {
   /** Checks the webhook signature over the exact raw body. Must be constant-time. */
   verify(rawBody: string, headers: Record<string, string | undefined>): boolean;
   parse(rawBody: string): WaInbound[];
   send(m: WaOutbound): Promise<{ providerMessageId: string }>;
+  /** Downloads a voice note's audio. Optional: without it, voice notes get a "please type" reply. */
+  media?(mediaId: string): Promise<Uint8Array>;
 }
+
+/**
+ * Speech to text (D44). No provider is chosen yet; without one, nothing is transcribed. The text that comes back
+ * goes through the same parser and confirmations as typed text, so a misheard word can't change anything unconfirmed.
+ */
+export interface Transcriber {
+  transcribe(audio: Uint8Array, mimeType: string): Promise<{ text: string }>;
+}
+/** Longer voice notes are refused rather than transcribed, to bound cost. */
+export const MAX_VOICE_SECONDS = 120;
+const TYPE_IT = "I can't listen to voice notes yet. Please type your message.";
 
 export const WINDOW_MS = 24 * 3_600_000;
 /** Limits the platform documents for reply buttons; kept conservative. */
@@ -71,7 +84,21 @@ export function template(key: TemplateKey, to: string, params: string[]): WaOutb
 }
 
 export class WhatsAppChannel {
-  constructor(private readonly p: WhatsAppProvider, private readonly baseUrl: string) {}
+  constructor(private readonly p: WhatsAppProvider, private readonly baseUrl: string, private readonly transcriber: Transcriber | null = null) {}
+
+  /** The text a message stands for: typed text, or a voice note's transcript. Null with a reply when it can't be read. */
+  private async textOf(d: Deps, m: WaInbound): Promise<{ text: string; heard: boolean } | { reply: string }> {
+    if (!m.audio) return { text: m.text, heard: false };
+    if (!this.transcriber || !this.p.media) return { reply: TYPE_IT };
+    if (m.audio.seconds !== null && m.audio.seconds > MAX_VOICE_SECONDS) return { reply: `That voice note is over ${MAX_VOICE_SECONDS / 60} minutes. Please send a shorter one, or type your message.` };
+    try {
+      const t = (await this.transcriber.transcribe(await this.p.media(m.audio.mediaId), m.audio.mimeType)).text.trim();
+      return t ? { text: t, heard: true } : { reply: "I couldn't make out that voice note. Please try again, or type your message." };
+    } catch (e) {
+      d.log?.('whatsapp.transcribe_failed', { error: e instanceof Error ? e.name : 'Error' });
+      return { reply: "I couldn't make out that voice note. Please try again, or type your message." };
+    }
+  }
 
   /** Webhook entry point. Returns the HTTP status to answer with. Replies go out inside the 24-hour window the owner just opened. */
   async receive(d: Deps, rawBody: string, headers: Record<string, string | undefined>): Promise<{ status: number; handled: number }> {
@@ -81,10 +108,19 @@ export class WhatsAppChannel {
     let handled = 0;
     for (const m of msgs) {
       const address = normalizeAddress('whatsapp', m.from);
-      const r = await handleMessage(d, { channel: 'whatsapp', sender: { kind: 'address', channel: 'whatsapp', address }, text: m.text, providerMessageId: m.id });
+      const t = await this.textOf(d, m);
+      if ('reply' in t) {
+        // Only to a linked number: anyone else gets nothing from a voice note.
+        if (await linked(d, address)) await this.p.send({ to: address, kind: 'text', body: t.reply });
+        handled++;
+        continue;
+      }
+      const r = await handleMessage(d, { channel: 'whatsapp', sender: { kind: 'address', channel: 'whatsapp', address }, text: t.text, providerMessageId: m.id });
       if (r.status === 'duplicate') continue;
       handled++;
-      for (const out of renderWhatsApp(r.parts, address, this.baseUrl)) await this.p.send(out);
+      // Show what was heard first, so the owner can see a mistake before saying YES to anything.
+      const parts: Part[] = t.heard && r.status === 'ok' ? [{ type: 'label', text: `I heard: "${t.text.slice(0, 300)}"` }, ...r.parts] : r.parts;
+      for (const out of renderWhatsApp(parts, address, this.baseUrl)) await this.p.send(out);
     }
     return { status: 200, handled };
   }
@@ -96,6 +132,11 @@ export class WhatsAppChannel {
   async sendLinkCode(to: string, code: string): Promise<void> { await this.sendTemplate(normalizeAddress('whatsapp', to), 'link_code', [code]); }
 }
 
+async function linked(d: Deps, address: string): Promise<boolean> {
+  const rows = await d.db.select().from(chat.channelIdentity).where(and(eq(chat.channelIdentity.channel, 'whatsapp'), eq(chat.channelIdentity.address, address)));
+  return rows.some(r => r.verifiedAt);
+}
+
 /**
  * Local stand-in for a WhatsApp provider. Signs and verifies with HMAC-SHA256 over the raw body,
  * in a `sha256=<hex>` header; confirm the real provider's header name and scheme from its docs before going live.
@@ -103,9 +144,12 @@ export class WhatsAppChannel {
  */
 export class FakeWhatsApp implements WhatsAppProvider {
   readonly sent: WaOutbound[] = [];
+  /** Voice-note audio by media ID. */
+  readonly audio = new Map<string, Uint8Array>();
   failNext = 0;
   constructor(private readonly secret = 'test-secret') {}
   static readonly HEADER = 'x-signature-256';
+  async media(id: string): Promise<Uint8Array> { const a = this.audio.get(id); if (!a) throw new Error('no such media'); return a; }
   sign(raw: string): string { return 'sha256=' + createHmac('sha256', this.secret).update(raw).digest('hex'); }
   verify(raw: string, h: Record<string, string | undefined>): boolean {
     const got = h[FakeWhatsApp.HEADER] ?? '';
@@ -113,8 +157,8 @@ export class FakeWhatsApp implements WhatsAppProvider {
     return got.length === want.length && timingSafeEqual(Buffer.from(got), Buffer.from(want));
   }
   parse(raw: string): WaInbound[] {
-    const j = JSON.parse(raw) as { messages?: { id: string; from: string; text?: string; button?: string; at: string }[] };
-    return (j.messages ?? []).map(m => ({ id: m.id, from: m.from, text: m.button ?? m.text ?? '', at: new Date(m.at) }));
+    const j = JSON.parse(raw) as { messages?: { id: string; from: string; text?: string; button?: string; audio?: WaInbound['audio']; at: string }[] };
+    return (j.messages ?? []).map(m => ({ id: m.id, from: m.from, text: m.button ?? m.text ?? '', at: new Date(m.at), ...(m.audio ? { audio: m.audio } : {}) }));
   }
   async send(m: WaOutbound): Promise<{ providerMessageId: string }> {
     if (this.failNext > 0) { this.failNext--; throw new Error('provider unavailable'); }
@@ -122,8 +166,8 @@ export class FakeWhatsApp implements WhatsAppProvider {
     return { providerMessageId: randomUUID() };
   }
   /** Builds a signed webhook delivery, as the platform would. */
-  inbound(msgs: { id?: string; from: string; text?: string; button?: string; at?: Date }[]): { raw: string; headers: Record<string, string> } {
-    const raw = JSON.stringify({ messages: msgs.map(m => ({ id: m.id ?? randomUUID(), from: m.from, text: m.text, button: m.button, at: (m.at ?? new Date()).toISOString() })) });
+  inbound(msgs: { id?: string; from: string; text?: string; button?: string; audio?: WaInbound['audio']; at?: Date }[]): { raw: string; headers: Record<string, string> } {
+    const raw = JSON.stringify({ messages: msgs.map(m => ({ id: m.id ?? randomUUID(), from: m.from, text: m.text, button: m.button, audio: m.audio, at: (m.at ?? new Date()).toISOString() })) });
     return { raw, headers: { [FakeWhatsApp.HEADER]: this.sign(raw) } };
   }
 }

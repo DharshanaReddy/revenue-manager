@@ -65,7 +65,7 @@ export default async function SettingsPage() {
           <h3 className="text-sm font-medium">Linked for messaging</h3>
           <ul className="mt-2 space-y-1 text-sm">
             <li>Email: {d.m.email} <Badge tone="green">account email</Badge></li>
-            {links.map(l => <li key={l.id}>{l.channel === 'whatsapp' ? 'WhatsApp' : 'Email'}: {l.address} {l.verifiedAt ? <Badge tone="green">linked</Badge> : <Badge tone="amber">waiting for code</Badge>}</li>)}
+            {links.map(l => <li key={l.id}>{l.channel === 'whatsapp' ? 'WhatsApp' : l.channel === 'sms' ? 'Text messages' : 'Email'}: {l.address} {l.verifiedAt ? <Badge tone="green">linked</Badge> : <Badge tone="amber">waiting for code</Badge>}</li>)}
           </ul>
           {canManage && <LinkForm />}
         </div>

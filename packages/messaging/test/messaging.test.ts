@@ -5,7 +5,7 @@ import { MockConnector, type LeaseRow } from '@stowly/connectors';
 import { chat, openTestDb, s, withOrg, type RootDb } from '@stowly/db';
 import * as W from '@stowly/workflows';
 import { actOnLink, confirmLink, createSignedLink, peekSignedLink, planMessage, queueForApprovers, queuePlanReady, queueWeeklyReport, scanAlerts, startLink, type Deps } from '@stowly/conversation';
-import { deliverDue, EmailChannel, FakeEmail, FakeWhatsApp, isQuiet, quietEnds, renderWhatsApp, stripReply, WhatsAppChannel, type DeliverDeps } from '../src/index.ts';
+import { deliverDue, EmailChannel, FakeEmail, FakeSms, FakeWhatsApp, isQuiet, MAX_SMS, quietEnds, renderSms, renderWhatsApp, SmsChannel, stripReply, WhatsAppChannel, type DeliverDeps, type Transcriber } from '../src/index.ts';
 
 const START = new Date('2026-06-15T10:00:00Z'); // 11:00 in London
 const T = { jurisdiction: 'GB', subject: 'Your rent', greeting: 'Hello', closing: 'Thanks', requiredWording: '' };
@@ -251,5 +251,100 @@ describe('proactive messages', () => {
     await asOwner(c => queueForApprovers(c, { kind: 'alert', urgent: true, key: 'x', parts: [{ type: 'text', text: 'x' }], templateParams: ['x'] }));
     await asOwner(c => c.o.tx.delete(s.membership).where(eq(s.membership.userId, 'manager')));
     expect(await deliverDue(ddeps())).toMatchObject({ sent: 1, cancelled: 1 });
+  });
+});
+
+describe('SMS', () => {
+  let sms: FakeSms, ch: SmsChannel;
+  beforeEach(() => { sms = new FakeSms(); ch = new SmsChannel(sms, BASE); });
+  const text = (body: string, opts: { from?: string; id?: string } = {}) => { const d = sms.inbound([{ id: opts.id ?? `s${seq++}`, from: opts.from ?? PHONE, text: body }]); return ch.receive(deps(), d.raw, d.headers); };
+  async function linkSms() {
+    const code = await startLink(db, { orgId: org, userId: 'owner', now }, 'sms', PHONE);
+    expect(await confirmLink(db, { channel: 'sms', address: PHONE, orgId: org, userId: 'owner', code, now })).toBe(true);
+  }
+  it('rejects a bad signature; an unknown number gets no reply at all', async () => {
+    const d = sms.inbound([{ from: PHONE, text: 'approve all' }]);
+    expect(await ch.receive(deps(), d.raw, { 'x-signature-256': 'sha256=' + '0'.repeat(64) })).toEqual({ status: 401, handled: 0 });
+    await text('approve all');
+    expect(sms.sent).toEqual([]);
+    expect(await statuses()).toEqual(Array(4).fill('pending_approval'));
+  });
+  it('approves with the same confirmation as other channels, replying with words to text back', async () => {
+    await linkSms();
+    await text('approve all');
+    const body = sms.sent.at(-1)!.body;
+    expect(body).toMatch(/Approve 4 increases[\s\S]*Reply YES to confirm\. This expires in 30 minutes\.$/);
+    expect(body.match(/Reply/g)).toHaveLength(1);
+    expect(renderSms([{ type: 'card', title: 'Plan', lines: [], state: 'open', buttons: [{ label: 'Approve', payload: 'APPROVE ALL' }, { label: 'Details', payload: 'DETAILS' }, { label: 'Later', payload: 'NOT NOW' }] }], BASE)).toBe('Plan\n\nReply APPROVE ALL, DETAILS or NOT NOW.');
+    expect(await statuses()).toEqual(Array(4).fill('pending_approval'));
+    await text('YES');
+    expect(await statuses()).toEqual(Array(4).fill('approved'));
+  });
+  it('STOP only stops texts (the number is unlinked) and never pauses pricing; PAUSE pauses', async () => {
+    await linkSms();
+    await text('STOP');
+    expect(sms.sent).toEqual([]);
+    expect((await db.select().from(chat.channelIdentity))[0]!.verifiedAt).toBeNull();
+    expect((await asOwner(c => W.getOrg(c))).paused).toBe(false);
+    await text('approve all');
+    expect(sms.sent).toEqual([]);
+    await linkSms();
+    await text('pause');
+    expect((await asOwner(c => W.getOrg(c))).paused).toBe(true);
+    expect(sms.sent.at(-1)!.body).not.toMatch(/\bSTOP\b/);
+  });
+  it('proactive messages go by text when the owner chooses it, and fit a few SMS parts', async () => {
+    await linkSms();
+    await asOwner(c => c.o.tx.insert(chat.ownerPreference).values({ orgId: org, userId: 'owner', channel: 'sms', timeZone: 'Europe/London' }));
+    await asOwner(c => queueForApprovers(c, { kind: 'alert', urgent: true, key: 'x', parts: [{ type: 'text', text: 'Unit 201 failed' }], templateParams: ['Unit 201'] }));
+    await deliverDue({ ...ddeps(), sms: ch });
+    expect(sms.sent).toEqual([{ to: PHONE, body: 'Unit 201 failed' }]);
+    const thread = await asOwner(c => c.o.tx.select().from(chat.chatMessage));
+    expect(thread.some(m => m.channel === 'sms' && m.role === 'ai')).toBe(true);
+    const long = renderSms([{ type: 'text', text: 'x'.repeat(2000) }], BASE);
+    expect(long.length).toBeLessThanOrEqual(MAX_SMS);
+    expect(long).toMatch(/More: https:\/\/app\.example\.test\/chat$/);
+  });
+});
+
+describe('WhatsApp voice notes', () => {
+  const heard: string[] = [];
+  const transcriber: Transcriber = { async transcribe(a) { const t = new TextDecoder().decode(a); heard.push(t); if (t === 'boom') throw new Error('down'); return { text: t }; } };
+  const voice = (ch: WhatsAppChannel, words: string, seconds = 5, from = PHONE) => {
+    const id = `m${seq++}`;
+    wa.audio.set(id, new TextEncoder().encode(words));
+    const d = wa.inbound([{ id: `v${seq++}`, from, audio: { mediaId: id, mimeType: 'audio/ogg', seconds } }]);
+    return ch.receive(deps(), d.raw, d.headers);
+  };
+  it('without a transcriber, a linked owner is asked to type; nothing is transcribed', async () => {
+    await linkWhatsApp();
+    await voice(waCh, 'approve all');
+    expect(wa.sent.at(-1)).toMatchObject({ kind: 'text', body: "I can't listen to voice notes yet. Please type your message." });
+    expect(await statuses()).toEqual(Array(4).fill('pending_approval'));
+  });
+  it('a transcript goes through the same parser and still needs YES; the owner sees what was heard', async () => {
+    await linkWhatsApp();
+    const ch = new WhatsAppChannel(wa, BASE, transcriber);
+    await voice(ch, 'approve all');
+    const card = wa.sent.at(-1)!;
+    expect(card).toMatchObject({ kind: 'buttons' });
+    expect((card as { body: string }).body).toContain('_I heard: "approve all"_');
+    expect((card as { body: string }).body).toContain('*Approve 4 increases');
+    expect(await statuses()).toEqual(Array(4).fill('pending_approval'));
+    await send('', { button: 'YES' });
+    expect(await statuses()).toEqual(Array(4).fill('approved'));
+  });
+  it('refuses long notes, survives a failed transcription, and says nothing to unknown numbers', async () => {
+    await linkWhatsApp();
+    const ch = new WhatsAppChannel(wa, BASE, transcriber);
+    heard.length = 0;
+    await voice(ch, 'approve all', 600);
+    expect(heard).toEqual([]);
+    expect((wa.sent.at(-1) as { body: string }).body).toMatch(/over 2 minutes/);
+    await voice(ch, 'boom');
+    expect((wa.sent.at(-1) as { body: string }).body).toMatch(/couldn't make out that voice note/);
+    const before = wa.sent.length;
+    await voice(new WhatsAppChannel(wa, BASE), 'hi', 5, '+447700900999');
+    expect(wa.sent.length).toBe(before);
   });
 });

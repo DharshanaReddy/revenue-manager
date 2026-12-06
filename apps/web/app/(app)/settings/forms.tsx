@@ -90,7 +90,7 @@ export function PrefForm({ channel, timeZone, quietStart, quietEnd }: { channel:
   return (
     <form action={act} className="grid gap-4 sm:grid-cols-4">
       <label className="flex flex-col gap-1 text-sm"><span className="font-medium">Message me by</span>
-        <select name="channel" defaultValue={channel} className="rounded-lg border border-stone-300 bg-white px-3 py-2"><option value="whatsapp">WhatsApp</option><option value="email">Email</option><option value="in_app">Only in this app</option></select></label>
+        <select name="channel" defaultValue={channel} className="rounded-lg border border-stone-300 bg-white px-3 py-2"><option value="whatsapp">WhatsApp</option><option value="sms">Text message</option><option value="email">Email</option><option value="in_app">Only in this app</option></select></label>
       <Field label="Time zone" name="timeZone" defaultValue={timeZone} required />
       <Field label="Quiet from" name="quietStart" type="time" defaultValue={quietStart} required />
       <Field label="Quiet until" name="quietEnd" type="time" defaultValue={quietEnd} required />
@@ -104,17 +104,19 @@ export function LinkForm() {
   const [started, start, starting] = useActionState<Result, FormData>(linkStartAction, null);
   const [done, confirm, confirming] = useActionState<Result, FormData>(linkConfirmAction, null);
   const [address, setAddress] = useState('');
+  const [channel, setChannel] = useState<'whatsapp' | 'sms'>('whatsapp');
   return (
     <div className="mt-3 space-y-3">
       <form action={start} className="flex flex-wrap items-end gap-2">
-        <input type="hidden" name="channel" value="whatsapp" />
-        <Field label="Link a WhatsApp number" name="address" type="tel" placeholder="+44 7700 900123" value={address} onChange={e => setAddress(e.target.value)} required hint="International format, starting with +" />
+        <label className="flex flex-col gap-1 text-sm"><span className="font-medium">Link a number for</span>
+          <select name="channel" value={channel} onChange={e => setChannel(e.target.value === 'sms' ? 'sms' : 'whatsapp')} className="rounded-lg border border-stone-300 bg-white px-3 py-2"><option value="whatsapp">WhatsApp</option><option value="sms">Text messages</option></select></label>
+        <Field label="Phone number" name="address" type="tel" placeholder="+44 7700 900123" value={address} onChange={e => setAddress(e.target.value)} required hint="International format, starting with +" />
         <Button variant="secondary" disabled={starting}>Send code</Button>
       </form>
       <Status r={started} />
       {started?.ok && (
         <form action={confirm} className="flex flex-wrap items-end gap-2">
-          <input type="hidden" name="channel" value="whatsapp" /><input type="hidden" name="address" value={address} />
+          <input type="hidden" name="channel" value={channel} /><input type="hidden" name="address" value={address} />
           <Field label="6-digit code" name="code" inputMode="numeric" pattern="\d{6}" autoComplete="one-time-code" required />
           <Button disabled={confirming}>Link</Button>
         </form>

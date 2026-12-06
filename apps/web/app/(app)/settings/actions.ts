@@ -52,7 +52,7 @@ export async function pauseAction(_: Result, f: FormData): Promise<Result> {
   } catch (e) { return fail(e); }
 }
 
-const Pref = z.object({ channel: z.enum(['in_app', 'email', 'whatsapp']), timeZone: z.string().refine(tz => { try { new Intl.DateTimeFormat('en', { timeZone: tz }); return true; } catch { return false; } }, 'Unknown time zone'), quietStart: z.string().regex(/^\d\d:\d\d$/), quietEnd: z.string().regex(/^\d\d:\d\d$/) });
+const Pref = z.object({ channel: z.enum(['in_app', 'email', 'whatsapp', 'sms']), timeZone: z.string().refine(tz => { try { new Intl.DateTimeFormat('en', { timeZone: tz }); return true; } catch { return false; } }, 'Unknown time zone'), quietStart: z.string().regex(/^\d\d:\d\d$/), quietEnd: z.string().regex(/^\d\d:\d\d$/) });
 const mins = (hhmm: string) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3));
 /** Each person's own preference. */
 export async function prefAction(_: Result, f: FormData): Promise<Result> {
@@ -67,17 +67,19 @@ export async function prefAction(_: Result, f: FormData): Promise<Result> {
   } catch (e) { return fail(e); }
 }
 
+const CHANNEL_NAME = { whatsapp: 'WhatsApp', sms: 'Text messaging', email: 'Email' } as const;
+const linkChannel = (f: FormData) => { const v = f.get('channel'); return v === 'email' ? 'email' : v === 'sms' ? 'sms' : 'whatsapp'; };
 /**
- * Starts linking a WhatsApp number. The code must reach the person through that number, proving they hold it.
+ * Starts linking a WhatsApp or text-message number. The code must reach the person through that number, proving they hold it.
  * No WhatsApp provider is connected yet, so in development the code is printed in the server log.
  */
 export async function linkStartAction(_: Result, f: FormData): Promise<Result> {
   try {
     const m = await requireMember();
     const { db } = await app();
-    const channel = f.get('channel') === 'email' ? 'email' : 'whatsapp';
+    const channel = linkChannel(f);
     const code = await startLink(db, { orgId: m.orgId, userId: m.userId, now: new Date() }, channel, String(f.get('address') ?? ''));
-    if (process.env.NODE_ENV === 'production') return { ok: false, text: `${channel === 'whatsapp' ? 'WhatsApp' : 'Email'} isn't connected yet, so we can't send the code.` };
+    if (process.env.NODE_ENV === 'production') return { ok: false, text: `${CHANNEL_NAME[channel]} isn't connected yet, so we can't send the code.` };
     console.info(`[dev] ${channel} link code for ${m.email}: ${code}`);
     return { ok: true, text: 'We sent a 6-digit code. Enter it below. (Development: the code is in the server log.)' };
   } catch (e) { return fail(e); }
@@ -86,7 +88,7 @@ export async function linkConfirmAction(_: Result, f: FormData): Promise<Result>
   try {
     const m = await requireMember();
     const { db } = await app();
-    const channel = f.get('channel') === 'email' ? 'email' : 'whatsapp';
+    const channel = linkChannel(f);
     const ok = await confirmLink(db, { channel, address: String(f.get('address') ?? ''), orgId: m.orgId, userId: m.userId, code: String(f.get('code') ?? '').trim(), now: new Date() });
     revalidatePath('/settings');
     return ok ? { ok: true, text: 'Linked. You can now message me from there.' } : { ok: false, text: 'That code is wrong or has expired. Ask for a new one.' };

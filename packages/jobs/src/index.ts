@@ -4,7 +4,7 @@ import type { Llm } from '@stowly/assistant';
 import type { StorageConnector } from '@stowly/connectors';
 import { enrichExplanations, queuePlanReady, queueStreetPlan, queueUnitMix, queueWeeklyReport, queueWin, scanAlerts } from '@stowly/conversation';
 import { listOrgIds, s, withOrg, type RootDb } from '@stowly/db';
-import { deliverDue, type EmailChannel, type WhatsAppChannel } from '@stowly/messaging';
+import { deliverDue, type EmailChannel, type SmsChannel, type WhatsAppChannel } from '@stowly/messaging';
 import { deliverEvents } from '@stowly/events';
 import type { Logger } from '@stowly/ops';
 import { applyDue, applyStreetDue, calibrateOrg, emitWeeklyMetrics, expireOffers, expireOld, expireStreet, isWorkflowError, recordOccupancy, recordOutcomes, sendDueNotices, sendDueOffers, startRun, startStreetPlan, type Ctx, type OfferLinks, type TenantMailer } from '@stowly/workflows';
@@ -15,7 +15,7 @@ export interface JobDeps {
   mailer: TenantMailer | null;
   /** Explanations are rewritten by the LLM only when one is configured. */
   llm: Llm | null;
-  whatsapp?: WhatsAppChannel; email?: EmailChannel;
+  whatsapp?: WhatsAppChannel; email?: EmailChannel; sms?: SmsChannel;
   /** Key material for webhook secrets (AUTH_SECRET). Without it, no webhooks are sent. */
   master?: string; fetch?: typeof fetch; resolve?: (host: string) => Promise<string[]>;
   /** Where tenants accept retention offers (D42). Without it, or without a mailer, no offers are sent. */
@@ -96,7 +96,7 @@ export async function tick(d: JobDeps, opts: { daily?: boolean } = {}): Promise<
     }
   }
   try {
-    r.delivered = (await deliverDue({ db: d.db, now: d.now, whatsapp: d.whatsapp, email: d.email, log: d.log.asSink })).sent;
+    r.delivered = (await deliverDue({ db: d.db, now: d.now, whatsapp: d.whatsapp, email: d.email, sms: d.sms, log: d.log.asSink })).sent;
   } catch (e) { r.errors++; d.log.error('job.failed', e, { step: 'deliver' }); }
   if (d.master) {
     try { r.webhooksDelivered = (await deliverEvents({ db: d.db, now: d.now, master: d.master, fetch: d.fetch ?? fetch, resolve: d.resolve, log: d.log.asSink })).delivered; }

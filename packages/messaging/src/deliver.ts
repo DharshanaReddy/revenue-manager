@@ -5,11 +5,12 @@ import { chat, listOrgIds, s, withOrg, type OrgDb, type RootDb } from '@stowly/d
 import { refresh, toPlainText, type Part } from '@stowly/conversation';
 import type { EmailChannel } from './email.ts';
 import { inWindow, type WhatsAppChannel } from './whatsapp.ts';
+import type { SmsChannel } from './sms.ts';
 
 type Row = typeof chat.proactiveMessage.$inferSelect;
 /** `channel: null` means not chosen yet: WhatsApp if linked, else email. */
 export interface Pref { channel: chat.Channel | null; timeZone: string; quietStart: number; quietEnd: number }
-export interface DeliverDeps { db: RootDb; now: () => Date; whatsapp?: WhatsAppChannel; email?: EmailChannel; log?: (e: string, d: Record<string, unknown>) => void }
+export interface DeliverDeps { db: RootDb; now: () => Date; whatsapp?: WhatsAppChannel; email?: EmailChannel; sms?: SmsChannel; log?: (e: string, d: Record<string, unknown>) => void }
 export interface DeliverResult { sent: number; deferred: number; cancelled: number; failed: number }
 
 const minutes = (t: DateTime) => t.hour * 60 + t.minute;
@@ -36,7 +37,7 @@ export async function preferenceFor(db: RootDb, o: OrgDb, userId: string): Promi
 async function addresses(db: RootDb, orgId: string, userId: string) {
   const ids = await db.select().from(chat.channelIdentity).where(and(eq(chat.channelIdentity.userId, userId), eq(chat.channelIdentity.memberOrgId, orgId), isNotNull(chat.channelIdentity.verifiedAt)));
   const [u] = await db.select().from(s.appUser).where(eq(s.appUser.id, userId));
-  return { whatsapp: ids.find(i => i.channel === 'whatsapp')?.address ?? null, email: ids.find(i => i.channel === 'email')?.address ?? (u?.emailVerified ? u.email : null) };
+  return { whatsapp: ids.find(i => i.channel === 'whatsapp')?.address ?? null, sms: ids.find(i => i.channel === 'sms')?.address ?? null, email: ids.find(i => i.channel === 'email')?.address ?? (u?.emailVerified ? u.email : null) };
 }
 
 const SUBJECT: Record<chat.ProactiveKind, string> = { plan_ready: 'A new pricing plan is ready', reminder: 'Your pricing plan is still waiting', weekly_report: 'Your weekly report', alert: 'Something needs a look', win: 'Proven lift is in', street_plan: 'New-customer price suggestions', unit_mix: 'An idea for your unit mix' };
@@ -107,6 +108,9 @@ export async function deliverDue(d: DeliverDeps): Promise<DeliverResult> {
           // Outside the 24-hour window only an approved template may be sent; the full message waits in the thread.
           if (j.wa) await d.whatsapp.sendParts(to.whatsapp, j.parts);
           else await d.whatsapp.sendTemplate(to.whatsapp, j.template.key, j.template.params);
+        } else if (want === 'sms' && to.sms && d.sms) {
+          channel = 'sms';
+          await d.sms.sendParts(to.sms, j.parts);
         } else if (want !== 'in_app' && to.email && d.email) {
           channel = 'email';
           await d.email.send(d, { userId: j.userId, orgId, address: to.email }, j.subject, j.parts);
