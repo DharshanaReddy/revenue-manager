@@ -109,6 +109,25 @@ test('collections is off until the owner sets days and saves wording', async () 
   await expect(page.getByText(/waiting for you/)).toHaveCount(0);
 });
 
+test('getting started: the checklist shows, and a rent roll with a bad row saves nothing', async () => {
+  await page.goto('/setup');
+  await expect(page.getByRole('heading', { name: 'Getting started' })).toBeVisible();
+  await expect(page.getByRole('listitem').filter({ hasText: 'Add your sites' }).getByText('done')).toBeVisible();
+  const header = 'site_id,lease_id,unit_id,tenant_id,tenant_name,move_in_date,current_rent,billing_day,status,delinquent\n';
+  await page.locator('input[name=leases]').setInputFiles({ name: 'leases.csv', mimeType: 'text/csv', buffer: Buffer.from(`${header}X,L1,U1,T1,Test,2026-13-01,abc,1,active,no\n`) });
+  await page.getByRole('button', { name: 'Upload' }).click();
+  await expect(page.getByText('Nothing was saved. 2 problems:')).toBeVisible();
+  await expect(page.getByText('Leases, row 2 (current_rent): "abc" is not a GBP amount (use 95 or 95.00)')).toBeVisible();
+});
+
+test('a business choice for a business the person does not belong to is ignored', async () => {
+  await page.context().addCookies([{ name: 'stowly_org', value: '00000000-0000-4000-8000-000000000000', url: 'http://localhost:3100' }]);
+  await page.goto('/setup');
+  await expect(page.getByRole('heading', { name: 'Getting started' })).toBeVisible();
+  await expect(page.getByText('Harrow Lane').first()).toBeVisible(); // still their own demo business
+  await expect(page.locator('#org-switch')).toHaveCount(0); // one business: no switcher
+});
+
 test('a made-up offer link shows nothing and is kept out of search', async () => {
   await page.goto('/offer/00000000-0000-0000-0000-000000000000.00000000-0000-0000-0000-000000000000.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA');
   await expect(page.getByRole('heading', { name: "This link isn't valid" })).toBeVisible();

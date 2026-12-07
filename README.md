@@ -72,6 +72,13 @@ The LLM runs on claude-opus-5-5 at low effort with Anthropic's automatic refusal
 - **Collections, the second AI employee** (`/collections`, and in chat): payment reminders by email for tenants who are behind. Balances come only from the operator's data (new optional lease columns `balance_due` and `past_due_since`; the demo gives some behind tenants a balance). Off until the owner sets the reminder days (for example 3 and 10 days after the due date; no default) and saves the wording per region. Only the latest day reached is suggested, once per past-due episode. Every reminder waits for approval in the dashboard or chat ("send reminders", then YES), expires after 3 days undecided, and is re-checked just before sending: a paid or changed balance, data over 2 days old, a missing email, or an exclusion cancels it. The email states the amount and date from the operator's records, says to ignore it if already paid, and gives the site's contact; no fees, lockouts, lien or auction wording, and no LLM. In shadow mode reminders are drafts only.
 - It reuses the shared pieces: the employee definition, the chat parser and YES confirmation, proactive messages ("payment reminders ready", a new WhatsApp template `stowly_collections`), quiet hours, channels, roles and the audit log.
 
+## After Phase 3
+
+- **Getting started** (`/setup`, where sign-up now leads): add sites (with the site ID used in your CSVs), upload units, leases and past rent changes together (any bad row saves nothing, and every problem is listed), confirm each site's notice period, save increase and correction letter wording per country or state, switch the Revenue Manager on (still shadow mode), and make a first plan. Header-only CSV templates download from the page. Uploads up to 8 MB per file.
+- **One reminder email per tenant:** a tenant with several late units (under the same letter wording) gets one email listing each unit, amount and date. Each unit's reminder is still approved, re-checked and recorded on its own.
+- **Several businesses per sign-in:** "Add another business" on Getting started; a switcher at the top of every page when you have more than one. Each business stays fully separate (row-level security); the choice is a cookie that can only pick a business you already belong to.
+- **Docker:** `Dockerfile` (one image for web and worker, Node 24) and `docker compose --profile app up --build` for Postgres, web and worker together. Not yet built or run here (no Docker on this machine).
+
 ## Marketing site
 
 `/` is the public landing page (the app itself starts at `/chat`). It has the hero and free-rent-check call to action, the "Meet your AI employees" demo built from the real chat components (scripts in `apps/web/app/(marketing)/demo-scripts.ts`, one per employee; it respects reduced motion), how it works, what-if, proven lift, control, data, a rent-check sample calculated from the built-in example, team hand-offs, seasonal timing, letters, and FAQs. SEO metadata, Open Graph image, `sitemap.xml` and `robots.txt` (the app and links are kept out of search).
@@ -107,12 +114,10 @@ Risk weights and move-out probabilities are placeholders, not research. Public h
 - No tenant email provider, so approved notices wait and nothing is applied in the demo.
 - Real WhatsApp, SMS, speech-to-text and email providers: only fakes. No webhook routes until a provider is chosen.
 - Retention offers need a tenant email provider and `APP_URL`, so the demo makes none. The tenant's offer page was checked in the browser only with an invalid link; the offer flow itself is covered by tests.
-- Onboarding screens (create a business, add sites, upload CSVs, confirm notice periods, notice wording). The demo is created by `dev:setup`.
-- Deployment packaging (Dockerfiles); rate limits are per instance (see the runbook).
+- The Dockerfile and compose services have not been built or run (no Docker here). Rate limits are per instance (see the runbook).
 - Concurrency across real connections: locks are written but PGlite has one connection.
 - The live LLM intent accuracy has not been measured (needs an API key and your OK to spend).
-- One organization per sign-in; switching between several is not built.
 - Real storage-software connectors (D50): blocked until vendor API access and documentation exist. Only the mock and CSV connectors are real.
 - Competitor prices are never collected automatically; a fetcher for named public pages needs each site's terms checked first.
-- Collections sends one email per late lease, so a tenant with two late units gets two. It never writes to the operator's system, and nothing records payments: they show up in the next import.
+- Collections never writes to the operator's system, and nothing records payments: they show up in the next import.
 - Forecast recalibration happens once per organization; repeat calibration needs a rule.

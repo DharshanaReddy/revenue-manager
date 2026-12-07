@@ -1,7 +1,7 @@
 # Stowly: hand-off
 
 The final summary of the build (7 Dec 2026). Phases 1, 1B, the marketing site, Phase 2 and Phase 3 are complete and approved.
-Everything is on the local branch `phase-1` and nothing has been pushed or deployed.
+Saved at `C:\Users\DELL\OneDrive\Desktop\Stowly` (synced by OneDrive) and in the private GitHub repository `DharshanaReddy/stowly` (work on branch `phase-1`). Nothing is deployed.
 
 - Decisions and their reasons: [PLAN.md](PLAN.md). D1–D50 are numbered; Phase 3 choices were made with the safest option and are listed in section 10.
 - Operating it: [RUNBOOK.md](RUNBOOK.md). Partner events: [docs/events.md](docs/events.md).
@@ -44,7 +44,8 @@ Other commands: `npm run seed` prints the demo's first plan; `npm run eval:inten
 | `package.json`, `package-lock.json` | npm workspaces (`packages/*`, `apps/*`), scripts, pinned dev tools |
 | `tsconfig.json`, `eslint.config.js`, `vitest.config.ts` | Strict TypeScript, lint rules, test runner |
 | `.env.example` | Local settings with explanations; copy to `.env` |
-| `docker-compose.yml` | Local Postgres (optional) |
+| `docker-compose.yml` | Local Postgres; `--profile app` adds web and worker |
+| `Dockerfile`, `.dockerignore` | One image (Node 24) for web and worker; not yet built |
 | `.gitignore`, `.gitattributes` | Ignores `.env`, `.data/`, builds |
 | `PLAN.md` | Step-0 plan and every decision, D1–D50 |
 | `README.md` | Overview, what each phase added, guardrails, assumptions, what isn't built |
@@ -163,6 +164,8 @@ Other commands: `npm run seed` prints the demo's first plan; `npm run eval:inten
 | `app/(app)/inbox` | Approvals: summary, filters, edit, bulk actions, what-if, competitor flags |
 | `app/(app)/street-rates`, `competitors`, `unit-mix`, `collections` | Phase 2 and 3 pages |
 | `app/(app)/report`, `history`, `tasks`, `results` | Weekly report, audit history, manual tasks, proven lift |
+| `app/(app)/setup` | Getting started: sites, notice periods, letter wording, rent-roll upload, switch on, first plan |
+| `app/(app)/org-actions.ts` | Switching between a person's own businesses |
 | `app/(app)/settings` | Mode, pause, limits, channels, letters, offers, seasons, connections, tenant data |
 | `app/(app)/layout.tsx` | Navigation, shadow-mode and paused banners |
 | `app/(marketing)` | Landing page, employee demo and scripts, Open Graph image |
@@ -198,7 +201,7 @@ Nothing below has been built against a guessed API. Each one needs the vendor's 
 | **Speech-to-text** (WhatsApp voice notes) | A provider and its data terms | Voice notes ask the owner to type until then |
 | **Claude** | `ANTHROPIC_API_KEY` and data terms. Optional: the parser and buttons work without it | `packages/assistant` |
 | **Competitor price fetcher** | A list of named public pages and each site's terms checked | Not built; prices are entered by people (D45) |
-| **Hosting** | Postgres 15+, a web host, one or more workers, a proxy that sets the client address header, Dockerfiles | See RUNBOOK |
+| **Hosting** | Postgres 15+, a web host that runs containers, one or more workers, a proxy that sets the client address header | `Dockerfile`; see RUNBOOK |
 
 ---
 
@@ -213,10 +216,8 @@ Nothing below has been built against a guessed API. Each one needs the vendor's 
 
 **In the code**
 - Marketing site placeholders: `TODO: real booking link`, `TODO: real stat once customers have 90-day results`, `TODO: company details, privacy policy and terms links` (in `apps/web/app/(marketing)/page.tsx`).
-- Onboarding screens for uploading CSVs and confirming notice wording after sign-up (the demo is made by `dev:setup`).
-- Deployment packaging (Dockerfiles). Rate limits are per instance, so they need a shared store with more than one web server.
-- Switching between several organizations for one sign-in.
-- Collections: one email per late lease (a tenant with two late units gets two); payments only show up through the next import.
+- Build and run the Dockerfile once Docker is available. Rate limits are per instance, so they need a shared store with more than one web server.
+- Collections: payments only show up through the next import.
 - Repeat forecast calibration needs a rule (it calibrates once per organization).
 
 ---

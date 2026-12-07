@@ -10,6 +10,7 @@ Nothing here has been deployed yet: this is the intended setup, tested locally.
 | Web app | `npm run build`, then `next start` in `apps/web` | Sign-in, chat, dashboard, signed links, `/api/metrics` |
 | Worker | `npm run worker` | Needs Node 22.12+ and `DATABASE_URL`. Runs a tick every 5 minutes and daily work at 03:15 UTC. Safe to run several: pg-boss lets one tick run at a time |
 | Postgres | 15 or newer | Migrations run automatically at web and worker start |
+| Docker (optional) | `docker build -t stowly .` | One image: web by default, `npm run worker` for the worker. `docker compose --profile app up --build` runs Postgres, web and worker with settings from `.env`. Not yet tested |
 
 Without `DATABASE_URL` (local development only), data lives in `.data/` and the web server runs the jobs itself every minute. One process at a time can open that folder.
 
@@ -102,6 +103,6 @@ Counters reset when a process restarts. The worker's counters are in its logs on
 - Real providers for tenant email, owner email, WhatsApp, SMS, speech-to-text and storage software are not connected.
 - Collections: confirm the rules in your launch country or states before switching it on for anyone (debt collection and self-storage rules differ). Reminders only go when the site's data is under 2 days old, so a stale import pauses them.
 - SMS opt-out: confirm the provider's own STOP handling and the rules in your launch country before going live; this code unlinks the number and sends nothing back.
-- Deployment packaging (Dockerfiles) is not written. The production build traces the whole repository because migrations and prompts are found by walking up from the working directory; set this right when packaging.
+- The Dockerfile has not been built or run yet. It keeps the whole repository in the image because migrations and prompts are found by walking up from the working directory, so the image is larger than it needs to be.
 - Not tested against a real Postgres server, including two workers at once (Docker was not available).
 - Rate limits are per instance (see above).
