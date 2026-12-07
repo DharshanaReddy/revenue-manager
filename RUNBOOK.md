@@ -35,6 +35,7 @@ Every 5 minutes, for each organization (each step is safe to repeat):
    Monday from 06:00, also: make the week's new-customer price suggestions (if switched on). Approved ones are applied every pass.
    The first Monday of the month from 08:00: queue the unit-mix message.
 3. Send notices that are due (only once a tenant email provider is connected). Then make and send retention offers for notices that went out (needs the email provider, `APP_URL` and `AUTH_SECRET`).
+   Collections (if switched on): drop waiting reminders whose balance was paid or changed, suggest the ones due today and queue "payment reminders ready" for owners and managers (once a day). Then send approved ones, each re-checked first (needs the email provider). Reminders waiting more than 3 days expire in step 2.
 4. Apply rent changes due today (revalidated again first).
 5. Look for alerts: failed rent changes, failed notices, out-of-date data, dropped increases.
 6. Monday from 08:00: queue the weekly report.
@@ -99,6 +100,7 @@ Counters reset when a process restarts. The worker's counters are in its logs on
 ## Known gaps
 
 - Real providers for tenant email, owner email, WhatsApp, SMS, speech-to-text and storage software are not connected.
+- Collections: confirm the rules in your launch country or states before switching it on for anyone (debt collection and self-storage rules differ). Reminders only go when the site's data is under 2 days old, so a stale import pauses them.
 - SMS opt-out: confirm the provider's own STOP handling and the rules in your launch country before going live; this code unlinks the number and sends nothing back.
 - Deployment packaging (Dockerfiles) is not written. The production build traces the whole repository because migrations and prompts are found by walking up from the working directory; set this right when packaging.
 - Not tested against a real Postgres server, including two workers at once (Docker was not available).

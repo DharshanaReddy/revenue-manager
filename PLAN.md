@@ -307,3 +307,11 @@ The owner said to continue without a question round, so each choice below is the
 **D49. Collections is off until the owner sets the reminder days** (days after the past-due date; no default) **and confirms the wording.** One reminder per day-mark per past-due episode. Excluded tenants and erased tenants are never reminded.
 
 **D50. Real storage-software connectors stay blocked** until vendor API access and documentation are in hand. Nothing is built against guessed APIs.
+
+**Built for Phase 3, choices made within D45-D50** (for review at the checkpoint):
+- Competitor prices can be entered or removed by owners and managers; viewers can only see them. A CSV with any bad row saves nothing.
+- The competitor nudge is one step (1%) either way, and only counts when the owner has matched prices to that size.
+- Collections reminders are per lease, not per tenant. Day marks are counted from the past-due date in the site's own time zone. A reminder rejected or expired for a day mark is not suggested again for that mark; the next mark still comes.
+- Reminders stay waiting while everything is paused, and are cancelled if Collections is switched off.
+- Collections shares the operator's AI name in chat rather than having its own name.
+- The local demo gives tenants marked as behind a balance of one month's rent, past due 2 to 21 days.

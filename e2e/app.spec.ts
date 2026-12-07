@@ -86,6 +86,29 @@ test('new-customer prices, unit mix and offer settings show, and change nothing 
   await expect(page.getByLabel('Make retention offers')).not.toBeChecked();
 });
 
+test('competitor prices: a price needs a source, and the page says nothing is collected automatically', async () => {
+  await page.goto('/competitors');
+  await expect(page.getByRole('heading', { name: 'Competitor prices' })).toBeVisible();
+  await expect(page.getByText('Nothing is collected automatically')).toBeVisible();
+  await page.getByLabel('Your size it compares with').selectOption({ index: 1 });
+  await page.getByLabel('Competitor').fill('Example Rival Storage');
+  await page.getByLabel('Monthly price').fill('80');
+  await page.getByLabel('Where it came from').fill('phone call');
+  await page.getByRole('button', { name: 'Save price' }).click();
+  await expect(page.getByRole('cell', { name: 'Example Rival Storage' })).toBeVisible();
+  await page.getByRole('button', { name: 'Remove this price' }).click();
+  await expect(page.getByText('No prices yet')).toBeVisible();
+});
+
+test('collections is off until the owner sets days and saves wording', async () => {
+  await page.goto('/collections');
+  await expect(page.getByRole('heading', { name: 'Collections', exact: true })).toBeVisible();
+  await expect(page.getByText('never adds fees, locks a unit')).toBeVisible();
+  await expect(page.getByLabel('Suggest payment reminders')).toBeDisabled();
+  await expect(page.getByText('not saved yet')).toBeVisible();
+  await expect(page.getByText(/waiting for you/)).toHaveCount(0);
+});
+
 test('a made-up offer link shows nothing and is kept out of search', async () => {
   await page.goto('/offer/00000000-0000-0000-0000-000000000000.00000000-0000-0000-0000-000000000000.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA');
   await expect(page.getByRole('heading', { name: "This link isn't valid" })).toBeVisible();

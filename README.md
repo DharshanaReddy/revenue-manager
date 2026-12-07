@@ -32,7 +32,7 @@ Pages: Chat (streamed replies with live progress), Approvals (summary, filters, 
 | `connectors` | CSV, mock, documented stubs |
 | `workflows` | Setup, import, runs, approvals, notices, apply, revert, outcomes |
 | `auth` | Password sign-in with TOTP |
-| `employees` | Minimal AI-employee definitions (Revenue Manager active, others coming soon) |
+| `employees` | Minimal AI-employee definitions (Revenue Manager and Collections active, Sales coming soon) |
 | `assistant` | Claude client, versioned prompts, number-checked explanations, redaction |
 | `conversation` | Commands, closed action schema, reference resolver, confirmations, answers, identity links, signed links, proactive message queue |
 | `messaging` | WhatsApp and email channels against fakes, delivery with quiet hours and limits. See its README for real-provider setup |
@@ -65,6 +65,12 @@ The LLM runs on claude-opus-5-5 at low effort with Anthropic's automatic refusal
 - **Unit mix** (`/unit-mix`, and a monthly message): occupancy, six-month trend, days empty, rent per sq ft and missed enquiries per size; sizes full or empty for three months; ideas for converting empty large units into smaller ones, with the assumptions shown and a payback calculator for the owner's own conversion cost. Suggestions only.
 - **Retention offers** (Settings → Retention offers, off until set up): after an increase notice goes out by email, medium- and high-risk tenants are split at random into offered and not offered. An offer is a smaller increase for prepaying N months (the owner sets N and the share of the increase still paid; there are no defaults), or a move to the cheapest smaller free size priced below the new rent. The tenant chooses on a page linked from the email; opening it changes nothing. A choice makes a task, and the original increase stands until the owner confirms. Then the smaller rent replaces it, or a move cancels it, and a letter goes out using the owner's correction-letter wording. Offers close a week before the new rent starts. Move-outs at 90 days are compared for everyone assigned, whether or not they accepted.
 - **SMS and voice notes** (against fakes only): owners can link a number for text messages and choose it in Settings. Over SMS, STOP and the other opt-out words only stop texts to that number; they never pause pricing, so the owner texts PAUSE instead. Unknown numbers get no reply. WhatsApp voice notes need a speech-to-text provider (none is chosen); without one, the owner is asked to type. A transcript goes through the same parser and confirmations, and the reply starts with what was heard.
+
+## Phase 3
+
+- **Competitor prices** (`/competitors`): the owner or a manager types in a competitor's price or uploads a CSV (`site_id, unit_type, competitor, description, price, seen_on, source`). Every price is matched to one of the owner's own sizes and keeps its source and the date it was seen. Nothing is fetched automatically. Prices seen in the last 60 days nudge new-customer price suggestions by one step when the owner's price is more than 10% from their median, inside the same weekly limit and band. A rent increase above the cheapest fresh price for that size is flagged on the approvals page but never changed. Prices are this organization's alone.
+- **Collections, the second AI employee** (`/collections`, and in chat): payment reminders by email for tenants who are behind. Balances come only from the operator's data (new optional lease columns `balance_due` and `past_due_since`; the demo gives some behind tenants a balance). Off until the owner sets the reminder days (for example 3 and 10 days after the due date; no default) and saves the wording per region. Only the latest day reached is suggested, once per past-due episode. Every reminder waits for approval in the dashboard or chat ("send reminders", then YES), expires after 3 days undecided, and is re-checked just before sending: a paid or changed balance, data over 2 days old, a missing email, or an exclusion cancels it. The email states the amount and date from the operator's records, says to ignore it if already paid, and gives the site's contact; no fees, lockouts, lien or auction wording, and no LLM. In shadow mode reminders are drafts only.
+- It reuses the shared pieces: the employee definition, the chat parser and YES confirmation, proactive messages ("payment reminders ready", a new WhatsApp template `stowly_collections`), quiet hours, channels, roles and the audit log.
 
 ## Marketing site
 
@@ -106,4 +112,7 @@ Risk weights and move-out probabilities are placeholders, not research. Public h
 - Concurrency across real connections: locks are written but PGlite has one connection.
 - The live LLM intent accuracy has not been measured (needs an API key and your OK to spend).
 - One organization per sign-in; switching between several is not built.
+- Real storage-software connectors (D50): blocked until vendor API access and documentation exist. Only the mock and CSV connectors are real.
+- Competitor prices are never collected automatically; a fetcher for named public pages needs each site's terms checked first.
+- Collections sends one email per late lease, so a tenant with two late units gets two. It never writes to the operator's system, and nothing records payments: they show up in the next import.
 - Forecast recalibration happens once per organization; repeat calibration needs a rule.

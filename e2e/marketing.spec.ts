@@ -17,8 +17,12 @@ test('the AI employee demo plays the scripted conversation to the end, and comin
   await expect(chat.getByText('Approved ✓')).toBeVisible({ timeout: 30_000 });
   await expect(chat.getByText('Notices scheduled · 38 tenants')).toBeVisible();
   await expect(page.getByText('Coming soon').first()).toBeVisible();
-  await page.getByRole('button', { name: /Collections Assistant/ }).click();
+  await page.getByRole('button', { name: /Sales Assistant/ }).click();
   await expect(chat.getByText(/coming soon/)).toBeVisible();
+  // The second employee is active and plays its own script.
+  await page.getByRole('button', { name: /Collections Assistant/ }).click();
+  await expect(chat.getByText("Who's behind on payments?")).toBeVisible();
+  await expect(chat.getByText('Reminders emailed · 5 tenants')).toBeVisible({ timeout: 30_000 });
   await expect(page.getByText('Example conversation with made-up data')).toBeVisible();
 });
 
