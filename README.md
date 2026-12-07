@@ -2,7 +2,7 @@
 
 AI Revenue Manager for self-storage operators. See [PLAN.md](PLAN.md) for approved decisions.
 
-**Status: Phases 1 and 1B and the marketing site complete, waiting at the marketing-site checkpoint. See [RUNBOOK.md](RUNBOOK.md) for running and operating it, and [docs/events.md](docs/events.md) for partner integrations.**
+**Status: Phases 1, 1B, 2 and 3 and the marketing site are complete. [HANDOFF.md](HANDOFF.md) has the file-by-file summary, what real connectors and providers need, TODOs and assumptions. See [RUNBOOK.md](RUNBOOK.md) for running and operating it, and [docs/events.md](docs/events.md) for partner integrations.**
 
 ## Run
 
