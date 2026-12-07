@@ -193,3 +193,12 @@ export const retentionOffer = pgTable('retention_offer', {
   decidedBy: text(), decidedAt: at(), letterId: text(), version: text().notNull(), createdAt: now(),
 }, t => [unique().on(t.orgId, t.id), unique().on(t.orgId, t.recommendationId),
   foreignKey({ columns: [t.orgId, t.recommendationId], foreignColumns: [recommendation.orgId, recommendation.id] })]);
+
+/**
+ * A competitor's price, entered by the owner (D45): who, what, how much, where it was seen and when.
+ * Matched by the owner to one of their own unit types. Used only by this organization's own engine.
+ */
+export const competitorPrice = pgTable('competitor_price', {
+  id: id(), orgId: org(), unitTypeId: text().notNull(), competitor: text().notNull(), description: text().notNull().default(''),
+  price: money().notNull(), seenOn: day().notNull(), source: text().notNull(), enteredBy: text().notNull(), via: text().$type<'form' | 'csv'>().notNull(), createdAt: now(),
+}, t => [unique().on(t.orgId, t.id), foreignKey({ columns: [t.orgId, t.unitTypeId], foreignColumns: [unitType.orgId, unitType.id] }).onDelete('cascade')]);

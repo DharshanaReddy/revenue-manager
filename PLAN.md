@@ -289,3 +289,21 @@ Main risks: date and notice logic, isolation, intent accuracy, and overstating e
 - A confirmed prepay offer lowers the increase in place; the outgoing `revenue.increase_notice_sent` event is not sent again with the lower rent (no new event type was invented).
 - SMS opt-out words unlink the number and do not pause pricing; PAUSE pauses over SMS. Unknown numbers get no SMS reply. Voice notes over 2 minutes are refused.
 
+
+---
+
+## 10. Phase 3 choices (made by Claude on 7 Dec 2026 with the safest option; for review at the checkpoint)
+
+The owner said to continue without a question round, so each choice below is the most cautious one. Any of them can change.
+
+**D45. Competitor prices come from the owner only.** Typed in, or uploaded as a CSV. Each price keeps who entered it, the source (a web address or a note such as "phone call"), and the date it was seen. Nothing is fetched automatically: that needs a per-site reader and a check of each site's terms, and is left for later, one site at a time. Prices belong to one organization (row-level security) and are never used for another.
+
+**D46. How competitor prices are used.** Each price is matched by the owner to one of their own unit types. Prices seen more than 60 days ago are ignored. In street-rate suggestions they are one more signal, inside the existing weekly limit and band: more than 10% above the median of fresh competitor prices nudges down, more than 10% below nudges up. Rent increases are never changed by them, but an increase that takes a tenant above the cheapest fresh competitor price for that unit type is flagged to the owner beside the approval.
+
+**D47. Collections sends reminders only after the owner approves each batch.** It never adds fees, locks a unit, mentions lien or auction, or contacts anyone but the tenant. Email only. No LLM is involved: wording is a template the owner confirms.
+
+**D48. Payment data comes from the operator's system, never estimated.** Two new lease fields, balance owed and the date it became past due, come from the import or connector. A tenant is only considered when both are present, the balance is above zero, and the site's data is at most two days old. Right before sending, the same checks run again; if anything changed the reminder is cancelled.
+
+**D49. Collections is off until the owner sets the reminder days** (days after the past-due date; no default) **and confirms the wording.** One reminder per day-mark per past-due episode. Excluded tenants and erased tenants are never reminded.
+
+**D50. Real storage-software connectors stay blocked** until vendor API access and documentation are in hand. Nothing is built against guessed APIs.

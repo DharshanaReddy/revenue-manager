@@ -6,9 +6,10 @@ export const TEMPLATES = {
   units: ['site_id', 'unit_id', 'unit_label', 'unit_type', 'status', 'street_rate', 'area'],
   leases: ['site_id', 'lease_id', 'unit_id', 'tenant_id', 'tenant_name', 'email', 'postal_address', 'move_in_date', 'move_out_date', 'current_rent', 'billing_day', 'status', 'on_promo', 'promo_end_date', 'delinquent', 'late_payment_last_6m'],
   rate_history: ['site_id', 'lease_id', 'old_rent', 'new_rent', 'effective_date'],
+  competitors: ['site_id', 'unit_type', 'competitor', 'description', 'price', 'seen_on', 'source'],
 } as const;
 export type CsvKind = keyof typeof TEMPLATES;
-const OPTIONAL_COLUMNS = new Set(['area', 'late_payment_last_6m', 'email', 'postal_address', 'move_out_date', 'promo_end_date', 'on_promo']);
+const OPTIONAL_COLUMNS = new Set(['area', 'late_payment_last_6m', 'email', 'postal_address', 'move_out_date', 'promo_end_date', 'on_promo', 'description']);
 
 export interface RowError { row: number; column: string; message: string }
 export interface Parsed<T> { data: T; errors: RowError[] }
@@ -108,6 +109,19 @@ export function parseRateHistory(text: string, currency: Currency): Parsed<RateR
   const data: RateRow[] = [];
   const errors = read('rate_history', text, currency, r => {
     data.push({ siteId: r.need('site_id'), leaseId: r.need('lease_id'), oldRent: r.needMoney('old_rent'), newRent: r.needMoney('new_rent'), effectiveDate: r.needDate('effective_date') });
+  });
+  return { data, errors };
+}
+
+/** A competitor's price (D45). Every row needs a source and the date it was seen; nothing is filled in. */
+export interface CompetitorRow { siteId: string; unitType: string; competitor: string; description: string; price: number; seenOn: string; source: string }
+export function parseCompetitors(text: string, currency: Currency): Parsed<CompetitorRow[]> {
+  const data: CompetitorRow[] = [];
+  const errors = read('competitors', text, currency, r => {
+    const row = { siteId: r.need('site_id'), unitType: r.need('unit_type'), competitor: r.need('competitor'), description: r.text('description') ?? '', price: r.needMoney('price'), seenOn: r.needDate('seen_on'), source: r.need('source') };
+    if (row.price <= 0 && r.text('price')) r.conflict('price', 'price must be above zero');
+    if (row.competitor.length > 120 || row.source.length > 500 || row.description.length > 200) r.conflict('competitor', 'Text is too long');
+    data.push(row);
   });
   return { data, errors };
 }

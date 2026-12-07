@@ -4,6 +4,7 @@ import { ev, lockOrg, s, withOrg, type RootDb, type StreetStatus } from '@stowly
 import type { StorageConnector } from '@stowly/connectors';
 import { actorId, getOrg, log, openTask, requireRole, WorkflowError, type Ctx } from './base.ts';
 import { loadSettings, updateSettings } from './setup.ts';
+import { freshCompetitorPrices } from './competitors.ts';
 
 /**
  * Street rates (D39-D41): weekly suggestions per unit type per site, decided by a person, applied through
@@ -13,6 +14,7 @@ type StreetRec = typeof s.streetRecommendation.$inferSelect;
 const REASON_TEXT: Record<StreetReason, string> = {
   HIGH_OCCUPANCY: 'it is nearly full', LOW_OCCUPANCY: 'it has a lot of space', FILLING_UP: 'it filled up over the last four weeks', EMPTYING: 'it emptied over the last four weeks',
   LONG_VACANCY: 'empty units have sat for over two months', QUICK_LETTING: 'empty units let quickly', MORE_ENQUIRIES: 'enquiries are up', FEWER_ENQUIRIES: 'enquiries are down',
+  ABOVE_COMPETITORS: 'it is more than 10% above the competitor prices you entered', BELOW_COMPETITORS: 'it is more than 10% below the competitor prices you entered',
   CAPPED_WEEKLY: 'limited by your weekly limit', AT_MIN: 'held at your minimum', AT_MAX: 'held at your maximum',
 };
 
@@ -47,6 +49,7 @@ export async function streetSignals(c: Ctx) {
   const units = await tx.select().from(s.unit);
   const snaps = await tx.select().from(s.occupancySnapshot).orderBy(asc(s.occupancySnapshot.day));
   const limits = new Map((await tx.select().from(s.streetRateLimit)).map(l => [l.unitTypeId, l]));
+  const comp = await freshCompetitorPrices(c);
   const enquiries = (await tx.select().from(ev.inboundEvent).where(eq(ev.inboundEvent.type, 'sales.enquiry_volume'))).map(e => e.payload as { siteId?: string; unitType?: string; periodEnd: string; enquiries: number });
   return (await tx.select().from(s.unitType)).map(t => {
     const site = sites.get(t.siteId)!, today = localDate(c.now, site.timeZone);
@@ -64,6 +67,7 @@ export async function streetSignals(c: Ctx) {
       avgDaysVacant: vacantDays.length ? Math.round(vacantDays.reduce((a, b) => a + b, 0) / vacantDays.length) : null,
       enquiries: hasEnq ? { last30: inWindow(addDays(today, -30), today), prior30: inWindow(addDays(today, -60), addDays(today, -30)) } : null,
       limits: lim ?? null,
+      competitors: (comp.get(t.id) ?? []).map(x => x.price),
     };
   });
 }
@@ -83,14 +87,14 @@ export async function startStreetPlan(c: Ctx, trigger: 'schedule' | 'manual'): P
   for (const x of await streetSignals(c)) {
     if (!x.limits) continue; // no limits yet: nothing is suggested
     const set = st.forSite(x.site.id);
-    const r = priceStreetRate({ current: x.unitType.streetRate, currency: org.currency, occupied: x.occupied, rentable: x.rentable, before: x.before, avgDaysVacant: x.avgDaysVacant, enquiries: x.enquiries, min: x.limits.min, max: x.limits.max },
+    const r = priceStreetRate({ current: x.unitType.streetRate, currency: org.currency, occupied: x.occupied, rentable: x.rentable, before: x.before, avgDaysVacant: x.avgDaysVacant, enquiries: x.enquiries, competitors: x.competitors, min: x.limits.min, max: x.limits.max },
       { maxWeekPct: set.street_max_week_pct, minChangePct: set.street_min_change_pct, priceFormat: set.price_format });
     if (r.kind !== 'change') continue;
     const why = r.reasons.map(k => REASON_TEXT[k]).join('; ');
     const explanation = `${x.unitType.label} at ${x.site.name}: ${r.delta > 0 ? 'raise' : 'lower'} the new-customer price from ${fmt(x.unitType.streetRate!)} to ${fmt(r.proposed)} (${(r.deltaBp / 100).toFixed(1)}%), because ${why}. It is ${Math.floor(r.occupancyBp / 100)}% full.`;
     await tx.insert(s.streetRecommendation).values({
       orgId, period, siteId: x.site.id, unitTypeId: x.unitType.id, currentRate: x.unitType.streetRate!, proposedRate: r.proposed, delta: r.delta, deltaBp: r.deltaBp,
-      reasons: r.reasons, explanation, signals: { occupied: x.occupied, rentable: x.rentable, before: x.before, avgDaysVacant: x.avgDaysVacant, enquiries: x.enquiries, limits: { min: x.limits.min, max: x.limits.max } },
+      reasons: r.reasons, explanation, signals: { occupied: x.occupied, rentable: x.rentable, before: x.before, avgDaysVacant: x.avgDaysVacant, enquiries: x.enquiries, competitors: x.competitors, limits: { min: x.limits.min, max: x.limits.max } },
       version: STREET_VERSION, status: st.org.mode === 'shadow' ? 'draft' : 'pending_approval', createdAt: c.now,
     });
     created++;

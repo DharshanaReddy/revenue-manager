@@ -732,3 +732,45 @@ describe('retention offers', () => {
     expect(r.counts.sent).toBe(2);
   });
 });
+
+describe('competitor prices (D45-D46)', () => {
+  const typeId = () => run(START, async c => (await c.o.tx.select().from(s.unitType))[0]!.id);
+  const add = (o: Partial<W.CompetitorInput> = {}, actor: W.Actor = owner) => typeId().then(unitTypeId => run(START, c => W.addCompetitorPrice(c, { unitTypeId, competitor: 'Other Store', price: 9000, seenOn: '2026-06-10', source: 'their website', ...o }), actor));
+  it('need a source and a date seen; viewers cannot add; prices are this organization\'s alone', async () => {
+    await setup({ n: 4 });
+    expect(await code(add({ source: ' ' }))).toBe('INVALID');
+    expect(await code(add({ seenOn: '2026-06-16' }))).toBe('INVALID');
+    expect(await code(add({ price: 0 }))).toBe('INVALID');
+    expect(await code(add({}, { kind: 'user', userId: 'viewer' }))).toBe('FORBIDDEN');
+    expect(await code(add({}, { kind: 'user', userId: 'manager' }))).toBe('OK');
+    const other = await W.createOrganization(db, { name: 'Other', currency: 'GBP', locale: 'en-GB', ownerUserId: 'stranger' });
+    expect(await withOrg(db, other, o => o.tx.select().from(s.competitorPrice))).toEqual([]);
+  });
+  it('a CSV is all or nothing, and never guesses a size', async () => {
+    await setup({ n: 4 });
+    const row = { siteId: 'A', unitType: '10×10', competitor: 'X', description: '', price: 9900, seenOn: '2026-06-01', source: 'phone call' };
+    expect(await run(START, c => W.importCompetitorPrices(c, [row, { ...row, unitType: '5×5' }]))).toEqual({ added: 0, errors: [{ row: 3, message: 'No size "5×5" at site "A"' }] });
+    expect(await run(START, c => W.importCompetitorPrices(c, [row, { ...row, price: 10500 }]))).toEqual({ added: 2, errors: [] });
+    expect((await run(START, c => W.listCompetitorPrices(c))).map(x => x.p.via)).toEqual(['csv', 'csv']);
+  });
+  it('nudge the street-rate suggestion inside the same limits, and only while fresh', async () => {
+    await setup({ n: 4 });
+    await add({ price: 10000 });
+    await run(START, async c => { await W.enableStreetPricing(c); await W.startStreetPlan(c, 'manual'); });
+    expect((await run(START, c => c.o.tx.select().from(s.streetRecommendation)))[0]).toMatchObject({ proposedRate: 13100, reasons: ['HIGH_OCCUPANCY', 'ABOVE_COMPETITORS'] });
+    // 61 days later the price no longer counts.
+    await run(plus(START, 56), c => W.startStreetPlan(c, 'manual'));
+    const later = (await run(START, c => c.o.tx.select().from(s.streetRecommendation))).filter(r => r.status === 'pending_approval');
+    expect(later[0]!.reasons).not.toContain('ABOVE_COMPETITORS');
+  });
+  it('flag an increase above the cheapest fresh price without changing it', async () => {
+    await setup({ n: 4 });
+    await start();
+    const before = await recs();
+    await add({ price: before[0]!.proposedRent - 100, competitor: 'Cheap Co' });
+    const flags = await run(START, c => W.competitorFlags(c, before));
+    expect(flags.size).toBe(4);
+    expect([...flags.values()][0]).toMatchObject({ competitor: 'Cheap Co', price: before[0]!.proposedRent - 100 });
+    expect((await recs()).map(r => r.proposedRent)).toEqual(before.map(r => r.proposedRent));
+  });
+});

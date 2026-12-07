@@ -13,9 +13,11 @@ export const STREET_CONFIG = {
   enquiryUp: 1.25, enquiryDown: 0.75, enquiryMinPrior: 5, enquiryBp: 100,
   /** The default band (D40) around the rate when street-rate pricing was switched on. */
   defaultBandPct: 15,
+  /** Competitor prices the owner entered (D46): ignored when older than this, and a nudge when today's price is this far from their median. */
+  competitorMaxAgeDays: 60, competitorGapPct: 10, competitorBp: 100,
 } as const;
 
-export type StreetReason = 'HIGH_OCCUPANCY' | 'LOW_OCCUPANCY' | 'FILLING_UP' | 'EMPTYING' | 'LONG_VACANCY' | 'QUICK_LETTING' | 'MORE_ENQUIRIES' | 'FEWER_ENQUIRIES' | 'CAPPED_WEEKLY' | 'AT_MIN' | 'AT_MAX';
+export type StreetReason = 'HIGH_OCCUPANCY' | 'LOW_OCCUPANCY' | 'FILLING_UP' | 'EMPTYING' | 'LONG_VACANCY' | 'QUICK_LETTING' | 'MORE_ENQUIRIES' | 'FEWER_ENQUIRIES' | 'ABOVE_COMPETITORS' | 'BELOW_COMPETITORS' | 'CAPPED_WEEKLY' | 'AT_MIN' | 'AT_MAX';
 export type StreetHold = 'NO_RATE' | 'NO_UNITS' | 'NO_SIGNAL' | 'SMALL_CHANGE' | 'AT_LIMIT' | 'BAD_LIMITS';
 
 export interface StreetInput {
@@ -25,6 +27,8 @@ export interface StreetInput {
   before: { occupied: number; rentable: number } | null;
   avgDaysVacant: number | null;
   enquiries: { last30: number; prior30: number } | null;
+  /** Fresh competitor prices for this size, entered by the owner. Empty or missing: no competitor signal. */
+  competitors?: readonly number[] | null;
   min: number; max: number;
 }
 export interface StreetSettings { maxWeekPct: number; minChangePct: number; priceFormat: PriceFormat }
@@ -63,6 +67,12 @@ export function priceStreetRate(x: StreetInput, s: StreetSettings): StreetResult
     if (ratio >= c.enquiryUp) { bp += c.enquiryBp; reasons.push('MORE_ENQUIRIES'); }
     else if (ratio <= c.enquiryDown) { bp -= c.enquiryBp; reasons.push('FEWER_ENQUIRIES'); }
   }
+  const comp = medianOf(x.competitors ?? []);
+  if (comp !== null) {
+    const gap = c.competitorGapPct * 100;
+    if ((x.current - comp) * 10_000 > gap * comp) { bp -= c.competitorBp; reasons.push('ABOVE_COMPETITORS'); }
+    else if ((comp - x.current) * 10_000 > gap * comp) { bp += c.competitorBp; reasons.push('BELOW_COMPETITORS'); }
+  }
   if (bp === 0) return { kind: 'hold', reason: 'NO_SIGNAL', occupancyBp: occ };
   const capBp = Math.round(s.maxWeekPct * 100);
   if (Math.abs(bp) > capBp) { bp = Math.sign(bp) * capBp; reasons.push('CAPPED_WEEKLY'); }
@@ -91,3 +101,23 @@ export function defaultBand(rate: number): { min: number; max: number } {
   const p = STREET_CONFIG.defaultBandPct;
   return { min: Math.ceil((rate * (100 - p)) / 100), max: Math.floor((rate * (100 + p)) / 100) };
 }
+
+/** Median of whole amounts, rounded down; null when empty. */
+export function medianOf(xs: readonly number[]): number | null {
+  if (!xs.length) return null;
+  const v = [...xs].sort((a, b) => a - b), m = v.length >> 1;
+  return v.length % 2 ? v[m]! : Math.floor((v[m - 1]! + v[m]!) / 2);
+}
+
+/**
+ * D46: a rent increase is never changed by competitor prices, only flagged when the new rent is above the
+ * cheapest fresh competitor price the owner entered for that size. Returns that price, or null for no flag.
+ */
+export function competitorFlag(proposedRent: number, fresh: readonly number[]): number | null {
+  if (!fresh.length) return null;
+  const low = Math.min(...fresh);
+  return proposedRent > low ? low : null;
+}
+/** Whether a competitor price seen on `seenOn` still counts on `today` (both YYYY-MM-DD). */
+export const isFreshCompetitorPrice = (seenOn: string, today: string): boolean =>
+  seenOn <= today && (Date.parse(today) - Date.parse(seenOn)) / 86_400_000 <= STREET_CONFIG.competitorMaxAgeDays;

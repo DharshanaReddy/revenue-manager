@@ -2,7 +2,7 @@ import { desc, eq } from 'drizzle-orm';
 import { formatMoney, type SkipReason } from '@stowly/core';
 import { s } from '@stowly/db';
 import { loadPlan } from '@stowly/conversation';
-import { loadSettings } from '@stowly/workflows';
+import { competitorFlags, loadSettings } from '@stowly/workflows';
 import { Badge, Card, Stat } from '@/components/ui.tsx';
 import { SKIP_LABELS } from '@/lib/labels.ts';
 import { asMember } from '@/lib/session.ts';
@@ -20,16 +20,19 @@ export default async function Inbox({ searchParams }: { searchParams: Search }) 
     const plan = await loadPlan(c, ['pending_approval', 'draft']);
     const [run] = await c.o.tx.select().from(s.run).where(eq(s.run.status, 'completed')).orderBy(desc(s.run.createdAt)).limit(1);
     const st = (await loadSettings(c)).org;
-    return { plan, run, st, role: m.role };
+    const flags = await competitorFlags(c, plan.items.map(i => i.rec));
+    return { plan, run, st, role: m.role, flags };
   });
-  const { plan, run, st, role } = data;
+  const { plan, run, st, role, flags } = data;
   const money = (n: number) => formatMoney(n, plan.currency, plan.locale);
+  // D46: shown, never acted on.
+  const competitorNote = (x: { price: number; competitor: string; seenOn: string } | undefined) => x && `The new rent is above ${x.competitor}’s ${money(x.price)} for a similar size (you entered it, seen ${x.seenOn}). This doesn’t change the increase.`;
   const sites = [...new Set(plan.items.map(i => i.siteName))].sort(), types = [...new Set(plan.items.map(i => i.unitType))].sort();
   const f = { site: one(q.site), type: one(q.type), risk: one(q.risk), size: one(q.size) as keyof typeof SIZE | '', sort: one(q.sort) || 'delta' };
   const rows: Row[] = plan.items
     .filter(i => (!f.site || i.siteName === f.site) && (!f.type || i.unitType === f.type) && (!f.risk || i.rec.riskBand === f.risk) && (!f.size || (i.rec.deltaBp >= SIZE[f.size][0] && i.rec.deltaBp < SIZE[f.size][1])))
     .sort((a, b) => f.sort === 'unit' ? a.unitLabel.localeCompare(b.unitLabel, 'en', { numeric: true }) : f.sort === 'risk' ? b.rec.riskScore - a.rec.riskScore : b.rec.delta - a.rec.delta)
-    .map(i => ({ id: i.rec.id, unit: i.unitNo, label: i.unitLabel, site: i.siteName, type: i.unitType, current: i.rec.currentRent, proposed: i.rec.proposedRent, delta: i.rec.delta, deltaBp: i.rec.deltaBp, risk: i.rec.riskBand, explanation: i.rec.explanation, status: i.rec.status }));
+    .map(i => ({ id: i.rec.id, unit: i.unitNo, label: i.unitLabel, site: i.siteName, type: i.unitType, current: i.rec.currentRent, proposed: i.rec.proposedRent, delta: i.rec.delta, deltaBp: i.rec.deltaBp, risk: i.rec.riskBand, explanation: i.rec.explanation, status: i.rec.status, competitor: competitorNote(flags.get(i.rec.id)) }));
   const skips = run ? Object.entries(run.counts).filter(([k]) => k.startsWith('skip:')).map(([k, n]) => [SKIP_LABELS[k.slice(5) as SkipReason] ?? k.slice(5), n] as const).sort((a, b) => b[1] - a[1]) : [];
   const fc = run?.forecast;
   const canDecide = role === 'owner' || role === 'manager';

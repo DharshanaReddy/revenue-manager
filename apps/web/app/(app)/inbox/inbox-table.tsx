@@ -4,7 +4,7 @@ import { exponentOf, formatMoney, type Currency } from '@stowly/core';
 import { Badge, Button } from '@/components/ui.tsx';
 import { approveAction, editAction, rejectAction, type Result } from './actions.ts';
 
-export interface Row { id: string; unit: string; label: string; site: string; type: string; current: number; proposed: number; delta: number; deltaBp: number; risk: 'low' | 'medium' | 'high'; explanation: string; status: string }
+export interface Row { id: string; unit: string; label: string; site: string; type: string; current: number; proposed: number; delta: number; deltaBp: number; risk: 'low' | 'medium' | 'high'; explanation: string; status: string; competitor?: string | undefined }
 const RISK = { low: 'stone', medium: 'amber', high: 'red' } as const;
 
 export function InboxTable({ rows, total, currency, locale, canDecide, shadow }: { rows: Row[]; total: number; currency: string; locale: string; canDecide: boolean; shadow: boolean }) {
@@ -71,13 +71,14 @@ function RowView({ r, money, exp, canDecide, shadow, picked, open, onPick, onOpe
         <td className="p-2 text-right tabular-nums">{money(r.current)}</td>
         <td className="p-2 text-right font-medium tabular-nums">{money(r.proposed)}</td>
         <td className="p-2 text-right tabular-nums">+{money(r.delta)} <span className="text-stone-500">({(r.deltaBp / 100).toFixed(1)}%)</span></td>
-        <td className="p-2"><Badge tone={RISK[r.risk]}>{r.risk}</Badge></td>
+        <td className="p-2"><Badge tone={RISK[r.risk]}>{r.risk}</Badge>{r.competitor && <> <Badge tone="amber">above a competitor</Badge></>}</td>
         <td className="p-2 text-right"><button type="button" onClick={onOpen} aria-expanded={open} className="text-teal-700 underline underline-offset-2">{open ? 'Close' : shadow || !canDecide ? 'Why' : 'Why / change'}</button></td>
       </tr>
       {open && (
         <tr className="border-b border-stone-100 bg-stone-50/60">
           <td colSpan={canDecide ? 8 : 7} className="space-y-3 p-3">
             <p className="text-stone-700">{r.explanation}</p>
+            {r.competitor && <p className="text-sm text-amber-900">{r.competitor}</p>}
             {canDecide && (
               <div className="flex flex-wrap items-end gap-3">
                 <form action={apForm}><input type="hidden" name="id" value={r.id} /><Button disabled={apBusy}>Approve</Button></form>
