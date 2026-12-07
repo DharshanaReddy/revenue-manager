@@ -25,6 +25,7 @@
     "worker": "tsx apps/worker/src/main.ts",
     "typecheck:apps": "tsc --noEmit -p apps/web && tsc --noEmit -p apps/worker",
     "e2e": "playwright test -c e2e/playwright.config.ts",
+    "demo:video": "tsx e2e/demo-video.ts",
     "docs:events": "tsx packages/events/scripts/docs.ts"
   },
   "devDependencies": {
