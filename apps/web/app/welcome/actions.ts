@@ -5,7 +5,7 @@ import { CURRENCIES, type KeptRow } from '@stowly/core';
 import { withOrg } from '@stowly/db';
 import { createBusiness, importRentCheck, isWorkflowError, startRun } from '@stowly/workflows';
 import { app } from '@/lib/server.ts';
-import { viewer } from '@/lib/session.ts';
+import { chooseOrg, viewer } from '@/lib/session.ts';
 import { limits } from '@/lib/limits.ts';
 
 const LOCALE: Record<string, string> = { GBP: 'en-GB', USD: 'en-US', EUR: 'en-IE', CAD: 'en-CA', AUD: 'en-AU', NZD: 'en-NZ', JPY: 'ja-JP' };
@@ -23,12 +23,12 @@ async function newUser() {
 
 export async function createBusinessAction(_: string | null, f: FormData): Promise<string | null> {
   const v = await newUser();
-  if (v.memberships.length) redirect('/chat');
+  if (v.memberships.length && f.get('another') !== '1') redirect('/chat');
   if (!limits().signUp.take(v.userId)) return 'Too many tries. Wait a while.';
-  const p = Business.safeParse(Object.fromEntries(f));
+  const p = Business.safeParse(Object.fromEntries([...f].filter(([k]) => k !== 'another')));
   if (!p.success) return `Check ${p.error.issues.map(i => i.path.join('.')).join(', ')}.`;
   const { db } = await app();
-  try { await createBusiness(db, v.userId, { ...p.data, locale: LOCALE[p.data.currency] ?? 'en-GB' }, new Date()); } catch (e) { if (isWorkflowError(e)) return e.message; throw e; }
+  try { await chooseOrg(await createBusiness(db, v.userId, { ...p.data, locale: LOCALE[p.data.currency] ?? 'en-GB' }, new Date())); } catch (e) { if (isWorkflowError(e)) return e.message; throw e; }
   return null;
 }
 

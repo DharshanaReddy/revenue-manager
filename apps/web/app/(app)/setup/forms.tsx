@@ -1,7 +1,7 @@
 'use client';
 import { useActionState, useEffect, useState } from 'react';
 import { Button, Field } from '@/components/ui.tsx';
-import { addSiteAction, noticeAction, planAction, uploadAction, wordingAction, type Res } from './actions.ts';
+import { addSiteAction, noticeAction, planAction, switchOnAction, uploadAction, wordingAction, type Res } from './actions.ts';
 
 function Msg({ r }: { r: Res }) {
   if (!r) return null;
@@ -80,6 +80,11 @@ export function Upload({ today }: { today: string }) {
       <Msg r={r} />
     </form>
   );
+}
+
+export function SwitchOn() {
+  const [r, act, busy] = useActionState(switchOnAction, null);
+  return <form action={act} className="flex flex-wrap items-center gap-3"><Button disabled={busy}>Switch on the Revenue Manager</Button><span className="text-sm text-stone-600">Still in shadow mode: plans only, nothing sent.</span><Msg r={r} /></form>;
 }
 
 export function MakePlan() {

@@ -8,7 +8,7 @@ import { createBusinessAction, importKeptAction } from './actions.ts';
 const KEEP_KEY = 'stowly.rentCheck.kept';
 type Kept = { currency: Currency; rows: KeptRow[]; savedAt: number };
 
-export function Welcome({ hasBusiness }: { hasBusiness: boolean }) {
+export function Welcome({ hasBusiness, another = false }: { hasBusiness: boolean; another?: boolean }) {
   const router = useRouter();
   const [err, setErr] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
@@ -22,8 +22,8 @@ export function Welcome({ hasBusiness }: { hasBusiness: boolean }) {
 
   if (!done) return (
     <main className="mx-auto mt-12 max-w-lg px-6">
-      <h1 className="text-2xl font-semibold">Add your business</h1>
-      <p className="mt-2 text-stone-600">You can add more sites later. If your team already uses this, ask an owner to add you instead.</p>
+      <h1 className="text-2xl font-semibold">{another ? 'Add another business' : 'Add your business'}</h1>
+      <p className="mt-2 text-stone-600">{another ? 'It is kept completely separate from your other businesses: its own data, settings and team. Switch between them at the top of any page.' : 'You can add more sites later. If your team already uses this, ask an owner to add you instead.'}</p>
       <form onSubmit={async e => {
         e.preventDefault();
         setCreating(true); setErr(null);
@@ -31,6 +31,7 @@ export function Welcome({ hasBusiness }: { hasBusiness: boolean }) {
         setCreating(false);
         if (r) setErr(r); else setDone(true);
       }} className="mt-6 grid gap-4">
+        {another && <input type="hidden" name="another" value="1" />}
         <Field label="Business name" name="name" required maxLength={120} />
         <label className="flex flex-col gap-1 text-sm"><span className="font-medium">Currency</span>
           <select name="currency" defaultValue={kept?.currency ?? 'GBP'} className="rounded-lg border border-stone-300 bg-white px-3 py-2">{CURRENCIES.map(c => <option key={c}>{c}</option>)}</select></label>

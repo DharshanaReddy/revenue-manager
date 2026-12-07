@@ -2,7 +2,7 @@
 import { revalidatePath } from 'next/cache';
 import { isIsoDate } from '@stowly/core';
 import { parseLeases, parseRateHistory, parseUnits, type RowError } from '@stowly/connectors';
-import { confirmNoticePeriod, createSite, getOrg, importData, saveTemplate, startRun, type ImportData } from '@stowly/workflows';
+import { confirmNoticePeriod, createSite, getOrg, importData, saveTemplate, startRun, updateSettings, type ImportData } from '@stowly/workflows';
 import { asMember, message } from '@/lib/session.ts';
 
 export type Res = { ok: boolean; text: string; errors?: string[]; values?: Record<string, string> } | null;
@@ -72,6 +72,11 @@ export async function uploadAction(_: Res, f: FormData): Promise<Res> {
     const parts = [n.units && `${n.units} units`, n.leases && `${n.leases} leases`, n.history && `${n.history} past rent changes`].filter(Boolean).join(', ');
     return done(`Imported ${parts}.${r.missing ? ` ${r.missing} active lease${r.missing === 1 ? ' was' : 's were'} not in the file and ${r.missing === 1 ? 'is' : 'are'} marked “missing”, not moved out. Check them.` : ''}`);
   } catch (e) { return { ok: false, text: `Nothing was saved. ${message(e)}` }; }
+}
+
+/** Owner only. Plans can then be made; in shadow mode nothing reaches tenants. */
+export async function switchOnAction(): Promise<Res> {
+  try { await asMember(c => updateSettings(c, { enabled: true })); return done('Switched on. You can make a plan now.'); } catch (e) { return { ok: false, text: message(e) }; }
 }
 
 export async function planAction(): Promise<Res> {

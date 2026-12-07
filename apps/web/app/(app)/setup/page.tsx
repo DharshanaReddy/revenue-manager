@@ -7,7 +7,7 @@ import { TEMPLATES } from '@stowly/connectors';
 import { loadSettings, setupProblems } from '@stowly/workflows';
 import { Badge, Card } from '@/components/ui.tsx';
 import { asMember } from '@/lib/session.ts';
-import { AddSite, MakePlan, NoticePeriod, TemplateLink, Upload, WordingForm, type Wording } from './forms.tsx';
+import { AddSite, MakePlan, NoticePeriod, SwitchOn, TemplateLink, Upload, WordingForm, type Wording } from './forms.tsx';
 
 export const dynamic = 'force-dynamic';
 export const metadata: Metadata = { title: 'Getting started' };
@@ -22,7 +22,7 @@ export default async function Setup() {
     const templates = await c.o.tx.select().from(s.noticeTemplate).orderBy(desc(s.noticeTemplate.version));
     const units = (await c.o.tx.select({ id: s.unit.id }).from(s.unit)).length;
     const leases = (await c.o.tx.select({ id: s.lease.id }).from(s.lease)).length;
-    return { role: m.role, sites, templates, units, leases, problems: await setupProblems(c), mode: (await loadSettings(c)).org.mode, today: localDate(c.now, sites[0]?.timeZone ?? 'UTC') };
+    return { role: m.role, sites, templates, units, leases, problems: await setupProblems(c), mode: (await loadSettings(c)).org.mode, enabled: (await loadSettings(c)).org.enabled, today: localDate(c.now, sites[0]?.timeZone ?? 'UTC') };
   });
   const isOwner = d.role === 'owner', canUpload = isOwner || d.role === 'manager';
   const jurisdictions = [...new Set(d.sites.map(x => x.jurisdiction))];
@@ -33,6 +33,7 @@ export default async function Setup() {
   const steps: [string, boolean][] = [
     ['Add your sites', d.sites.length > 0],
     ['Upload units and leases', d.units > 0 && d.leases > 0],
+    ['Switch on the Revenue Manager (plans only while in shadow mode)', d.enabled],
     ['Confirm each site’s notice period', d.sites.length > 0 && d.sites.every(x => x.noticeConfirmedAt)],
     ['Save increase and correction letter wording', d.sites.length > 0 && !d.problems.some(p => p.includes('wording'))],
   ];
@@ -50,10 +51,11 @@ export default async function Setup() {
         <ol className="space-y-1 text-sm">
           {steps.map(([label, ok], i) => <li key={label} className="flex items-center gap-2"><span className="w-5 text-stone-500">{i + 1}.</span>{label} {ok ? <Badge tone="green">done</Badge> : <Badge tone="amber">to do</Badge>}</li>)}
         </ol>
-        {d.problems.length === 0 && d.units > 0
+        {d.problems.length === 0 && d.units > 0 && d.enabled
           ? <p className="mt-3 text-sm text-stone-700">Ready. You can leave shadow mode in <Link href="/settings" className="text-teal-700 underline">Settings</Link> when you choose.</p>
           : d.problems.length > 0 && <ul className="mt-3 list-disc pl-5 text-xs text-stone-600">{d.problems.map(p => <li key={p}>{p}</li>)}</ul>}
-        {canUpload && d.leases > 0 && <div className="mt-4 border-t border-stone-100 pt-4"><MakePlan /></div>}
+        {isOwner && !d.enabled && <div className="mt-4 border-t border-stone-100 pt-4"><SwitchOn /></div>}
+        {canUpload && d.enabled && d.leases > 0 && <div className="mt-4 border-t border-stone-100 pt-4"><MakePlan /></div>}
       </Card>
 
       <Card title="Sites">
@@ -105,6 +107,8 @@ export default async function Setup() {
         ))}
         <p className="mt-3 text-sm text-stone-500">Value points, the letter style test and previews are in <Link href="/settings" className="text-teal-700 underline">Settings → Tenant letters</Link>. Payment reminder wording is on the <Link href="/collections" className="text-teal-700 underline">Collections</Link> page.</p>
       </Card>
+
+      <p className="text-sm text-stone-500">Run more than one business? <Link href="/welcome?another=1" className="text-teal-700 underline">Add another business</Link>. Each one is kept completely separate, and you switch between them at the top of the page.</p>
     </div>
   );
 }
