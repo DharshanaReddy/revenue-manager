@@ -37,14 +37,14 @@ export function Welcome({ hasBusiness }: { hasBusiness: boolean }) {
         <Field label="First site's name" name="siteName" required maxLength={120} />
         <Field label="Site address" name="address" required maxLength={300} />
         <Field label="Time zone" name="timeZone" required value={tz} onChange={e => setTz(e.target.value)} />
-        <Field label="Country or state (for notice rules)" name="jurisdiction" required maxLength={60} hint="You confirm notice periods and wording in Settings before anything reaches tenants." />
+        <Field label="Country or state (for notice rules)" name="jurisdiction" required maxLength={60} hint="You confirm notice periods and wording on the Getting started page before anything reaches tenants." />
         <Field label="Contact details for tenant letters" name="contact" required maxLength={200} hint="For example the office phone number or email" />
         <ErrorText>{err}</ErrorText>
         <Button disabled={creating}>Continue</Button>
       </form>
     </main>
   );
-  return <ImportStep kept={kept} onSkip={() => router.push('/chat')} />;
+  return <ImportStep kept={kept} onSkip={() => router.push('/setup')} />;
 }
 
 function ImportStep({ kept, onSkip }: { kept: Kept | null; onSkip: () => void }) {
@@ -54,8 +54,8 @@ function ImportStep({ kept, onSkip }: { kept: Kept | null; onSkip: () => void })
   if (!kept) return (
     <main className="mx-auto mt-12 max-w-lg px-6">
       <h1 className="text-2xl font-semibold">Your business is set up</h1>
-      <p className="mt-2 text-stone-600">You&apos;re in shadow mode. Next, upload your rent roll from your storage software so I can make a first plan.</p>
-      <Button className="mt-6" onClick={onSkip}>Go to chat</Button>
+      <p className="mt-2 text-stone-600">You&apos;re in shadow mode. Next, upload your rent roll from your storage software, confirm notice periods and save your letter wording.</p>
+      <Button className="mt-6" onClick={onSkip}>Get started</Button>
     </main>
   );
   const hasArrears = kept.rows.some(r => r.delinquent !== null);

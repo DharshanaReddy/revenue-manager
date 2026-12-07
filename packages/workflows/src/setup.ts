@@ -82,17 +82,22 @@ async function writeSettings(c: Ctx, patch: Partial<Settings>, siteId: string | 
   await log(c, 'settings.updated', 'settings', siteId ?? 'organization', cur?.values, values);
   return parsed.data;
 }
+/** What still blocks leaving shadow mode (D25). Empty when ready. */
+export async function setupProblems(c: Ctx): Promise<string[]> {
+  const sites = await c.o.tx.select().from(s.site), templates = await c.o.tx.select().from(s.noticeTemplate);
+  const problems = sites.flatMap(x => [
+    ...(x.noticeConfirmedAt ? [] : [`${x.name}: confirm the notice period`]),
+    ...(['increase', 'correction'] as const).filter(k => !templates.some(t => t.jurisdiction === x.jurisdiction && t.kind === k)).map(k => `${x.name}: add ${k} notice wording`),
+  ]);
+  if (!sites.length) problems.push('Add a site');
+  return problems;
+}
 /** D25: leaving shadow needs complete setup; auto mode also needs the typed phrase. */
 export async function changeMode(c: Ctx, mode: Settings['mode'], typedConfirmation?: string): Promise<void> {
   await requireRole(c, 'owner');
   if (c.actor.kind === 'system') throw new WorkflowError('FORBIDDEN', 'Only an owner can change the mode');
   if (mode !== 'shadow') {
-    const sites = await c.o.tx.select().from(s.site), templates = await c.o.tx.select().from(s.noticeTemplate);
-    const problems = sites.flatMap(x => [
-      ...(x.noticeConfirmedAt ? [] : [`${x.name}: confirm the notice period`]),
-      ...(['increase', 'correction'] as const).filter(k => !templates.some(t => t.jurisdiction === x.jurisdiction && t.kind === k)).map(k => `${x.name}: add ${k} notice wording`),
-    ]);
-    if (!sites.length) problems.push('Add a site');
+    const problems = await setupProblems(c);
     if (problems.length) throw new WorkflowError('NOT_READY', problems.join('; '), problems);
   }
   if (mode === 'auto_within_guardrails' && typedConfirmation !== 'ENABLE AUTO') throw new WorkflowError('INVALID', 'Type ENABLE AUTO to confirm');

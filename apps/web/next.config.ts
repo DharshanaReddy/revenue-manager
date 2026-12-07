@@ -16,6 +16,8 @@ const csp = [
 
 const config: NextConfig = {
   serverExternalPackages: ['@electric-sql/pglite', 'pg'],
+  // Rent-roll uploads on /setup (each CSV up to 8 MB).
+  experimental: { serverActions: { bodySizeLimit: '10mb' } },
   poweredByHeader: false,
   async headers() {
     return [{
