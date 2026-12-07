@@ -40,4 +40,9 @@ describe('collections reminders (D47-D49)', () => {
     expect(body).toBe('Hello\n\nOur records show £95 unpaid for Unit 12, Harrow Lane, due since 1 June 2026.\n\nIf you\'ve already paid, thank you, and please ignore this message. If something doesn\'t look right, or you\'d like to talk about it, please contact us: 01234 567890.\n\nThanks, the team');
     expect(body).not.toMatch(/fee|lien|auction|lock|legal|court/i);
   });
+  it('lists several units for the same tenant in one email', () => {
+    const body = renderReminder({ greeting: 'Hello', closing: 'Thanks', requiredWording: '' }, { items: [{ amount: '£95', since: '1 June 2026', unit: 'Unit 12, Harrow Lane' }, { amount: '£60', since: '3 June 2026', unit: 'Unit 14, Harrow Lane' }], contact: 'Harrow Lane: 01234' });
+    expect(body).toContain('Our records show these amounts unpaid:\n- £95 for Unit 12, Harrow Lane, due since 1 June 2026\n- £60 for Unit 14, Harrow Lane, due since 3 June 2026');
+    expect(body).toContain('please contact us: Harrow Lane: 01234.');
+  });
 });

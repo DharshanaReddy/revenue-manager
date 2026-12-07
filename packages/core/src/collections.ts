@@ -44,10 +44,16 @@ export interface ReminderWording { greeting: string; closing: string; requiredWo
  * The email. The owner writes the greeting, closing and any wording their rules require; the factual lines are
  * fixed and neutral. The amount and date are the operator's own records, stated as such.
  */
-export function renderReminder(t: ReminderWording, v: { amount: string; since: string; unit: string; contact: string }): string {
+export interface ReminderItem { amount: string; since: string; unit: string }
+/** One unit, or several for the same tenant in one email (listed in the order given). */
+export function renderReminder(t: ReminderWording, v: (ReminderItem | { items: ReminderItem[] }) & { contact: string }): string {
+  const items = 'items' in v ? v.items : [v];
+  const facts = items.length === 1
+    ? `Our records show ${items[0]!.amount} unpaid for ${items[0]!.unit}, due since ${items[0]!.since}.`
+    : `Our records show these amounts unpaid:\n${items.map(i => `- ${i.amount} for ${i.unit}, due since ${i.since}`).join('\n')}`;
   return [
     t.greeting.trim(),
-    `Our records show ${v.amount} unpaid for ${v.unit}, due since ${v.since}.`,
+    facts,
     t.requiredWording.trim(),
     `If you've already paid, thank you, and please ignore this message. If something doesn't look right, or you'd like to talk about it, please contact us: ${v.contact}.`,
     t.closing.trim(),

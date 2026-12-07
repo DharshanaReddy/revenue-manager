@@ -138,48 +138,74 @@ export const expireReminders = (c: Ctx) => c.o.tx.update(s.paymentReminder).set(
 
 const longDate = (iso: string, locale: string) => new Intl.DateTimeFormat(locale, { dateStyle: 'long', timeZone: 'UTC' }).format(new Date(`${iso}T00:00:00Z`));
 
-/** Re-checks everything against the data as it is now; cancels with a reason if anything changed. */
-async function claimReminder(c: Ctx, id: string) {
+/**
+ * Re-checks each approved reminder in a group (one tenant, one set of wording) against the data as it is now,
+ * cancelling any that changed, and builds one email for the rest. Several late units mean one email, not several.
+ */
+async function claimGroup(c: Ctx, ids: string[]) {
   await lockOrg(c.o, 'collections');
-  const [r] = await c.o.tx.select().from(s.paymentReminder).where(and(eq(s.paymentReminder.id, id), eq(s.paymentReminder.status, 'approved')));
-  if (!r || (r.nextAttemptAt && r.nextAttemptAt > c.now)) return null;
   const org = await getOrg(c), st = await loadSettings(c);
   if (org.paused) return null; // waits; resumes when unpaused
-  if (!st.org.collections_enabled) { await cancelOpen(c, 'OFF', [id]); return null; }
-  const [l] = await c.o.tx.select().from(s.lease).where(eq(s.lease.id, r.leaseId));
-  if (!l || !owes(l) || l.pastDueSince !== r.pastDueSince) { await cancelOpen(c, 'PAID_OR_CHANGED', [id]); return null; }
-  const [site] = await c.o.tx.select().from(s.site).where(eq(s.site.id, r.siteId));
-  const [tenant] = await c.o.tx.select().from(s.tenant).where(eq(s.tenant.id, r.tenantId));
-  const h = await hold(c, l, site!, tenant!, st.forSite(r.siteId));
-  if (h) { await cancelOpen(c, h, [id]); return null; }
-  const t = (await wordingFor(c, site!.jurisdiction))!;
-  const [unit] = await c.o.tx.select().from(s.unit).where(eq(s.unit.id, l.unitId));
-  // Today's balance, not the one when it was suggested: it may have gone down.
-  const body = renderReminder(t, { amount: formatMoney(l.balanceDue, org.currency, org.locale), since: longDate(l.pastDueSince, org.locale), unit: `${unit!.label}, ${site!.name}`, contact: `${site!.name}: ${site!.contact}` });
-  const attempts = r.attempts + 1;
-  await c.o.tx.update(s.paymentReminder).set({ attempts, nextAttemptAt: backoff(c.now, attempts), templateId: t.id, subject: t.subject, body, balanceDue: l.balanceDue }).where(eq(s.paymentReminder.id, id));
-  return { to: tenant!.email!, subject: t.subject, body, idempotencyKey: `reminder:${id}` };
+  const rows = (await c.o.tx.select().from(s.paymentReminder).where(and(inArray(s.paymentReminder.id, ids), eq(s.paymentReminder.status, 'approved'))))
+    .filter(r => !r.nextAttemptAt || r.nextAttemptAt <= c.now).sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime() || a.id.localeCompare(b.id));
+  if (!rows.length) return null;
+  if (!st.org.collections_enabled) { await cancelOpen(c, 'OFF', rows.map(r => r.id)); return null; }
+  const ok: { r: typeof rows[number]; l: Lease & { balanceDue: number; pastDueSince: string }; site: Site; tenant: Tenant; unit: string }[] = [];
+  for (const r of rows) {
+    const [l] = await c.o.tx.select().from(s.lease).where(eq(s.lease.id, r.leaseId));
+    if (!l || !owes(l) || l.pastDueSince !== r.pastDueSince) { await cancelOpen(c, 'PAID_OR_CHANGED', [r.id]); continue; }
+    const [site] = await c.o.tx.select().from(s.site).where(eq(s.site.id, r.siteId));
+    const [tenant] = await c.o.tx.select().from(s.tenant).where(eq(s.tenant.id, r.tenantId));
+    const h = await hold(c, l, site!, tenant!, st.forSite(r.siteId));
+    if (h) { await cancelOpen(c, h, [r.id]); continue; }
+    const [unit] = await c.o.tx.select().from(s.unit).where(eq(s.unit.id, l.unitId));
+    ok.push({ r, l, site: site!, tenant: tenant!, unit: `${unit!.label}, ${site!.name}` });
+  }
+  if (!ok.length) return null;
+  // The key stays on the oldest reminder; the email lists units in number order.
+  const key = ok[0]!.r.id;
+  ok.sort((a, b) => a.unit.localeCompare(b.unit, 'en', { numeric: true }));
+  const t = (await wordingFor(c, ok[0]!.site.jurisdiction))!;
+  // Today's balances, not the ones when suggested: they may have gone down.
+  const body = renderReminder(t, {
+    items: ok.map(x => ({ amount: formatMoney(x.l.balanceDue, org.currency, org.locale), since: longDate(x.l.pastDueSince, org.locale), unit: x.unit })),
+    contact: [...new Set(ok.map(x => `${x.site.name}: ${x.site.contact}`))].join('; '),
+  });
+  for (const x of ok) {
+    const attempts = x.r.attempts + 1;
+    await c.o.tx.update(s.paymentReminder).set({ attempts, nextAttemptAt: backoff(c.now, attempts), templateId: t.id, subject: t.subject, body, balanceDue: x.l.balanceDue }).where(eq(s.paymentReminder.id, x.r.id));
+  }
+  // Keyed on the group's first reminder: a retry after a send whose result we missed is not sent twice.
+  return { ids: ok.map(x => x.r.id), mail: { to: ok[0]!.tenant.email!, subject: t.subject, body, idempotencyKey: `reminder:${key}` } };
 }
 
-/** The worker's step: plan, expire, then send what was approved. Sending happens outside any transaction. */
+/** The worker's step: plan, expire, then send what was approved, one email per tenant. Sending happens outside any transaction. */
 export async function sendDueReminders(db: RootDb, orgId: string, mailer: TenantMailer, now: Date): Promise<{ created: number; sent: number; failed: number }> {
   const scoped = <T>(fn: (c: Ctx) => Promise<T>) => withOrg(db, orgId, o => fn({ o, actor: SYSTEM, now }));
   const planned = await scoped(planReminders);
   await scoped(expireReminders);
-  const ids = await scoped(async c => (await c.o.tx.select().from(s.paymentReminder).where(eq(s.paymentReminder.status, 'approved')).orderBy(asc(s.paymentReminder.createdAt), asc(s.paymentReminder.id))).filter(r => !r.nextAttemptAt || r.nextAttemptAt <= now).map(r => r.id));
+  const groups = await scoped(async c => {
+    const rows = await c.o.tx.select({ r: s.paymentReminder, j: s.site.jurisdiction }).from(s.paymentReminder).innerJoin(s.site, eq(s.site.id, s.paymentReminder.siteId))
+      .where(eq(s.paymentReminder.status, 'approved')).orderBy(asc(s.paymentReminder.createdAt), asc(s.paymentReminder.id));
+    const by = new Map<string, string[]>();
+    for (const { r, j } of rows) if (!r.nextAttemptAt || r.nextAttemptAt <= now) { const k = JSON.stringify([r.tenantId, j]); by.set(k, [...(by.get(k) ?? []), r.id]); }
+    return [...by.values()];
+  });
   const out = { created: planned?.created ?? 0, sent: 0, failed: 0 };
-  for (const id of ids) {
-    const claim = await scoped(c => claimReminder(c, id));
+  for (const ids of groups) {
+    const claim = await scoped(c => claimGroup(c, ids));
     if (!claim) continue;
     let providerId: string | null = null, error = '';
-    try { providerId = (await mailer.send(claim)).providerId; } catch (e) { error = e instanceof Error ? e.name : 'Error'; }
+    try { providerId = (await mailer.send(claim.mail)).providerId; } catch (e) { error = e instanceof Error ? e.name : 'Error'; }
     await scoped(async c => {
-      const [r] = await c.o.tx.select().from(s.paymentReminder).where(eq(s.paymentReminder.id, id));
-      if (providerId) { await c.o.tx.update(s.paymentReminder).set({ status: 'sent', providerId, sentAt: c.now, lastError: null }).where(eq(s.paymentReminder.id, id)); await log(c, 'reminder.sent', 'payment_reminder', id); }
-      else if (r!.attempts >= MAX_ATTEMPTS) { await c.o.tx.update(s.paymentReminder).set({ status: 'failed', lastError: error }).where(eq(s.paymentReminder.id, id)); await log(c, 'alert.reminder_failed', 'payment_reminder', id, undefined, { error }); }
-      else await c.o.tx.update(s.paymentReminder).set({ lastError: error }).where(eq(s.paymentReminder.id, id));
+      for (const id of claim.ids) {
+        const [r] = await c.o.tx.select().from(s.paymentReminder).where(eq(s.paymentReminder.id, id));
+        if (providerId) { await c.o.tx.update(s.paymentReminder).set({ status: 'sent', providerId, sentAt: c.now, lastError: null }).where(eq(s.paymentReminder.id, id)); await log(c, 'reminder.sent', 'payment_reminder', id); }
+        else if (r!.attempts >= MAX_ATTEMPTS) { await c.o.tx.update(s.paymentReminder).set({ status: 'failed', lastError: error }).where(eq(s.paymentReminder.id, id)); await log(c, 'alert.reminder_failed', 'payment_reminder', id, undefined, { error }); }
+        else await c.o.tx.update(s.paymentReminder).set({ lastError: error }).where(eq(s.paymentReminder.id, id));
+      }
     });
-    if (providerId) out.sent++; else out.failed++;
+    if (providerId) out.sent += claim.ids.length; else out.failed += claim.ids.length;
   }
   return out;
 }

@@ -807,6 +807,14 @@ describe('collections (D47-D49)', () => {
     // Running again sends nothing more for the same day-mark.
     expect(await send()).toEqual({ created: 0, sent: 0, failed: 0 });
   });
+  it('a tenant with two late units gets one email listing both', async () => {
+    await setup({ n: 4, over: i => ({ ...late(i), ...(i === 1 ? { tenantId: 'T0', email: 't0@example.test' } : {}) }) }); await wording(); await switchOn();
+    await send(); await approveReminders();
+    expect(await send()).toEqual({ created: 0, sent: 2, failed: 0 });
+    expect(mailer.sent).toHaveLength(1);
+    expect(mailer.sent[0]!.body).toContain('Our records show these amounts unpaid:\n- £95 for Unit 200 (10×10), Site A, due since 5 June 2026\n- £95 for Unit 201');
+    expect((await reminders()).map(r => r.status)).toEqual(['sent', 'sent']);
+  });
   it('re-checks right before sending: a paid balance or stale data cancels it', async () => {
     await setup({ n: 4, over: late }); await wording(); await switchOn();
     await send(); await approveReminders();
