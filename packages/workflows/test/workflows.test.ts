@@ -774,3 +774,72 @@ describe('competitor prices (D45-D46)', () => {
     expect((await recs()).map(r => r.proposedRent)).toEqual(before.map(r => r.proposedRent));
   });
 });
+
+describe('collections (D47-D49)', () => {
+  const late = (i: number): Partial<LeaseRow> => (i < 2 ? { balanceDue: 9500, pastDueSince: '2026-06-05' } : {});
+  const wording = () => run(START, c => W.saveTemplate(c, { ...TEMPLATE, kind: 'reminder', subject: 'A reminder about your payment', requiredWording: '' }));
+  const switchOn = (days = [3, 10]) => run(START, c => W.setCollectionsSettings(c, { enabled: true, days }));
+  const reminders = () => run(START, c => c.o.tx.select().from(s.paymentReminder).orderBy(s.paymentReminder.leaseId));
+  const send = (now = START) => W.sendDueReminders(db, org, mailer, now);
+  const approveReminders = (now = START) => run(now, async c => W.decideReminders(c, (await c.o.tx.select().from(s.paymentReminder)).map(r => r.id), true));
+
+  it('is off until the owner sets the days and saves the wording', async () => {
+    await setup({ n: 4, over: late });
+    expect(await send()).toEqual({ created: 0, sent: 0, failed: 0 });
+    expect(await code(switchOn())).toBe('INVALID'); // no wording yet
+    await wording();
+    expect(await code(run(START, c => W.setCollectionsSettings(c, { enabled: true, days: null })))).toBe('INVALID');
+    expect(await code(switchOn([10, 3]))).toBe('INVALID');
+    expect(await code(run(START, c => W.setCollectionsSettings(c, { enabled: true, days: [3] }), { kind: 'user', userId: 'manager' }))).toBe('FORBIDDEN');
+    expect(await code(switchOn())).toBe('OK');
+  });
+  it('suggests reminders, sends nothing until approved, then sends neutral wording with today\'s balance', async () => {
+    await setup({ n: 4, over: late }); await wording(); await switchOn();
+    expect(await send()).toEqual({ created: 2, sent: 0, failed: 0 });
+    expect((await reminders()).map(r => [r.status, r.dayMark])).toEqual([['pending_approval', 10], ['pending_approval', 10]]);
+    expect(mailer.sent).toEqual([]);
+    expect(await approveReminders()).toBe(2);
+    expect(await send()).toEqual({ created: 0, sent: 2, failed: 0 });
+    const first = mailer.sent.find(m => m.to === 't0@example.test')!;
+    expect(first).toMatchObject({ subject: 'A reminder about your payment', idempotencyKey: expect.stringMatching(/^reminder:/) });
+    expect(first.body).toContain('Our records show £95 unpaid for Unit 200 (10×10), Site A, due since 5 June 2026.');
+    expect(first.body).not.toMatch(/Secret Name|fee|lien|auction/i);
+    // Running again sends nothing more for the same day-mark.
+    expect(await send()).toEqual({ created: 0, sent: 0, failed: 0 });
+  });
+  it('re-checks right before sending: a paid balance or stale data cancels it', async () => {
+    await setup({ n: 4, over: late }); await wording(); await switchOn();
+    await send(); await approveReminders();
+    // Tenant 0 paid: the next import shows no balance.
+    await imp(START, leases.map((l, i) => (i === 0 ? { ...l, balanceDue: null, pastDueSince: null } : l)));
+    expect(await send()).toEqual({ created: 0, sent: 1, failed: 0 });
+    expect((await reminders()).map(r => [r.status, r.statusReason]).sort()).toEqual([['cancelled', 'PAID_OR_CHANGED'], ['sent', null]]);
+    // Stale data: a new day-mark is never even suggested.
+    await run(START, c => W.setCollectionsSettings(c, { enabled: true, days: [3, 10, 20] }));
+    expect((await send(plus(START, 12))).created).toBe(0);
+    expect((await run(plus(START, 12), c => W.whoIsBehind(c))).map(b => b.hold)).toEqual(['STALE_DATA']);
+  });
+  it('skips excluded tenants and those without email, and says why', async () => {
+    await setup({ n: 4, over: i => ({ ...late(i), ...(i === 1 ? { email: null } : {}) }) }); await wording();
+    await run(START, async c => W.updateSettings(c, { excluded_tenant_ids: [(await c.o.tx.select().from(s.tenant).where(eq(s.tenant.externalId, 'T0')))[0]!.id] }));
+    await switchOn();
+    expect((await send()).created).toBe(0);
+    expect((await run(START, c => W.whoIsBehind(c))).map(b => [b.unit, b.hold])).toEqual([['200', 'EXCLUDED'], ['201', 'NO_EMAIL']]);
+  });
+  it('shadow mode makes drafts that can\'t be approved; waiting ones expire; switching off cancels', async () => {
+    await setup({ n: 4, over: late, mode: 'shadow' }); await wording(); await switchOn();
+    await send();
+    expect((await reminders()).map(r => r.status)).toEqual(['draft', 'draft']);
+    expect(await approveReminders()).toBe(0);
+    await run(START, c => W.setCollectionsSettings(c, { enabled: false, days: [3, 10] }));
+    expect((await reminders()).map(r => r.statusReason)).toEqual(['OFF', 'OFF']);
+  });
+  it('waiting reminders expire after 3 days', async () => {
+    await setup({ n: 4, over: late }); await wording(); await switchOn();
+    await send();
+    await imp(plus(START, 3));
+    await send(plus(START, 3));
+    expect((await reminders()).map(r => r.status)).toEqual(['expired', 'expired']);
+    expect(await approveReminders(plus(START, 3))).toBe(0);
+  });
+});

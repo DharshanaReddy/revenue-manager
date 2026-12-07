@@ -60,6 +60,10 @@ export const SettingsSchema = z.strictObject({
   /** Share of the increase a prepaying tenant still pays, in percent. */
   offer_prepay_keep_pct: pct(0, 99).nullable().default(null),
   offer_move_enabled: z.boolean().default(false),
+  /** Collections (D47-D49): off until the owner sets the reminder days (no default) and confirms the wording. */
+  collections_enabled: z.boolean().default(false),
+  /** Days after the past-due date when a reminder is due, ascending, e.g. [3, 10]. */
+  collections_days: z.array(z.number().int().min(1).max(90)).max(4).nullable().default(null),
 });
 export type Settings = z.infer<typeof SettingsSchema>;
 export const defaultSettings = (): Settings => SettingsSchema.parse({});

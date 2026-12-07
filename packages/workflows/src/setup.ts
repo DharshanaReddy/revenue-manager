@@ -44,7 +44,7 @@ export async function confirmNoticePeriod(c: Ctx, siteId: string, noticeDays: nu
   if (!r) throw new WorkflowError('NOT_FOUND', 'Site not found');
   await log(c, 'site.notice_confirmed', 'site', siteId, undefined, { noticeDays });
 }
-export async function saveTemplate(c: Ctx, a: { jurisdiction: string; kind: 'increase' | 'correction'; subject: string; greeting: string; closing: string; requiredWording: string }): Promise<number> {
+export async function saveTemplate(c: Ctx, a: { jurisdiction: string; kind: 'increase' | 'correction' | 'reminder'; subject: string; greeting: string; closing: string; requiredWording: string }): Promise<number> {
   await requireRole(c, 'owner');
   if (!a.subject.trim()) throw new WorkflowError('INVALID', 'A subject is required');
   const [last] = await c.o.tx.select().from(s.noticeTemplate).where(and(eq(s.noticeTemplate.jurisdiction, a.jurisdiction), eq(s.noticeTemplate.kind, a.kind))).orderBy(desc(s.noticeTemplate.version)).limit(1);
@@ -61,7 +61,7 @@ export async function loadSettings(c: Ctx): Promise<{ org: Settings; forSite: (s
   const org = SettingsSchema.parse(base);
   return { org, forSite: id => sites.get(id) ?? org };
 }
-const ORG_ONLY = ['enabled', 'mode', 'holdout_pct', 'approval_expiry_days', 'run_schedule', 'notice_days', 'notice_style_mode', 'market_line'] as const;
+const ORG_ONLY = ['enabled', 'mode', 'holdout_pct', 'approval_expiry_days', 'run_schedule', 'notice_days', 'notice_style_mode', 'market_line', 'collections_enabled', 'collections_days'] as const;
 
 export async function updateSettings(c: Ctx, patch: Partial<Settings>, siteId: string | null = null): Promise<Settings> {
   await requireRole(c, 'owner');
@@ -141,7 +141,7 @@ export async function importData(c: Ctx, d: ImportData): Promise<{ missingLeases
       const [row] = await tx.insert(s.tenant).values({ orgId, externalId: l.tenantId, ...t }).onConflictDoUpdate({ target: [s.tenant.orgId, s.tenant.externalId], set: t, setWhere: isNull(s.tenant.erasedAt) }).returning();
       tenants.set(l.tenantId, row?.id ?? (await tx.select().from(s.tenant).where(eq(s.tenant.externalId, l.tenantId)))[0]!.id);
     }
-    const v = { unitId, tenantId: tenants.get(l.tenantId)!, moveInDate: l.moveInDate, moveOutDate: l.moveOutDate, currentRent: l.currentRent, billingDay: l.billingDay, status: l.status, onPromo: l.onPromo, promoEndDate: l.promoEndDate, delinquent: l.delinquent, latePaymentLast6m: l.latePaymentLast6m };
+    const v = { unitId, tenantId: tenants.get(l.tenantId)!, moveInDate: l.moveInDate, moveOutDate: l.moveOutDate, currentRent: l.currentRent, billingDay: l.billingDay, status: l.status, onPromo: l.onPromo, promoEndDate: l.promoEndDate, delinquent: l.delinquent, latePaymentLast6m: l.latePaymentLast6m, balanceDue: l.balanceDue ?? null, pastDueSince: l.pastDueSince ?? null };
     await tx.insert(s.lease).values({ orgId, siteId, externalId: l.leaseId, ...v }).onConflictDoUpdate({ target: [s.lease.orgId, s.lease.siteId, s.lease.externalId], set: v });
   }
   const missingLeases: string[] = [];

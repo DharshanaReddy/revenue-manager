@@ -1,7 +1,7 @@
 import { and, eq, gte, inArray, ne } from 'drizzle-orm';
 import { formatMoney, localDate, MONTH_NAMES } from '@stowly/core';
 import { chat, s } from '@stowly/db';
-import { analyze, getOrg, loadSettings, siteSeasons, unitMix, weeklyReport, type Ctx } from '@stowly/workflows';
+import { analyze, getOrg, listReminders, loadSettings, siteSeasons, unitMix, weeklyReport, type Ctx } from '@stowly/workflows';
 import { BUTTON } from './actions.ts';
 import { plural } from './plan.ts';
 import type { Part } from './parts.ts';
@@ -74,6 +74,7 @@ export async function queuePlanReady(c: Ctx, runId: string): Promise<number> {
 export async function refresh(c: Ctx, row: typeof chat.proactiveMessage.$inferSelect): Promise<{ parts: Part[]; templateParams: string[] } | null> {
   if (row.kind === 'street_plan') return streetMessage(c);
   if (row.kind === 'unit_mix') return mixMessage(c);
+  if (row.kind === 'collections') return collectionsMessage(c);
   if (row.kind === 'weekly_report') { const m = await weeklyMessage(c); return { parts: m.parts, templateParams: m.templateParams }; }
   if (row.kind === 'plan_ready') { const m = await planMessage(c, row.refId!); return m && { parts: m.parts, templateParams: m.templateParams }; }
   if (row.kind === 'reminder') {
@@ -217,3 +218,23 @@ export async function queueUnitMix(c: Ctx, month: string): Promise<number> {
   return msg ? queueForApprovers(c, { kind: 'unit_mix', key: `mix:${month}`, ...msg }) : 0;
 }
 
+
+/** Collections (D47): "payment reminders ready", rebuilt from what is still waiting at send time. Unit numbers only. */
+export async function collectionsMessage(c: Ctx): Promise<{ parts: Part[]; templateParams: string[] } | null> {
+  const rows = await listReminders(c, ['pending_approval']);
+  if (!rows.length) return null;
+  const m = await money(c), total = rows.reduce((a, x) => a + x.r.balanceDue, 0);
+  return {
+    templateParams: [String(rows.length)],
+    parts: [
+      { type: 'label', text: 'Collections' },
+      { type: 'text', text: `${plural(rows.length, 'tenant')} ${rows.length === 1 ? 'has' : 'have'} reached one of your reminder days, ${m(total)} in all by your records. I've drafted a polite email for each, using your wording. Nothing is sent until you say so.` },
+      { type: 'card', title: `${plural(rows.length, 'payment reminder')} ready`, lines: [...rows.slice(0, 4).map(x => `Unit ${x.unit} at ${x.site}: ${m(x.r.balanceDue)} owed, day ${x.r.dayMark} reminder`), 'Checked again before sending: anyone who has paid is skipped'], buttons: [{ label: 'Send', payload: 'SEND REMINDERS' }, { label: 'Show me', payload: 'SHOW REMINDERS' }, { label: 'Not now', payload: 'NOT NOW' }], state: 'open' },
+      { type: 'link', label: 'Review them', path: '/collections' },
+    ],
+  };
+}
+export async function queueCollections(c: Ctx, day: string): Promise<number> {
+  const msg = await collectionsMessage(c);
+  return msg ? queueForApprovers(c, { kind: 'collections', key: `collections:${day}`, ...msg }) : 0;
+}

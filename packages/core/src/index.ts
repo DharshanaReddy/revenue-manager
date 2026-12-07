@@ -11,3 +11,4 @@ export * from './notice-styles.ts';
 export * from './street-rates.ts';
 export * from './unit-mix.ts';
 export * from './offers.ts';
+export * from './collections.ts';

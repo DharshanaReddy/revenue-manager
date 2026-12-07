@@ -12,7 +12,7 @@ export interface EmployeeDefinition {
   role: string;
   tagline: string;
   status: 'active' | 'coming_soon';
-  schedule: { kind: 'weekly'; dayOfWeek: number; hourLocal: number } | null;
+  schedule: { kind: 'weekly'; dayOfWeek: number; hourLocal: number } | { kind: 'daily' } | null;
   /** Action names from the closed chat schema this employee accepts. */
   actions: readonly string[];
   /** Read-only question topics. */
@@ -30,10 +30,25 @@ export const REVENUE_MANAGER: EmployeeDefinition = {
   questions: ['plan_summary', 'why_unit', 'earned', 'proven_lift', 'what_if_cap', 'settings', 'skips', 'notice_styles'],
 };
 
-/** Listed so the product can show them as "coming soon". They do nothing. */
+/**
+ * The second employee (D47-D49), built on the same pieces: its own workflow, settings and page, and the shared
+ * chat, confirmation step, channels and proactive messages. It shares the operator's AI name in chat.
+ */
+export const COLLECTIONS: EmployeeDefinition = {
+  id: 'collections',
+  defaultName: 'Collections',
+  role: 'Collections Assistant',
+  tagline: 'Drafts polite payment reminders for tenants who are behind, and sends them when you approve.',
+  status: 'active',
+  schedule: { kind: 'daily' },
+  actions: ['decide_reminders', 'ask_question', 'not_now', 'confirm', 'cancel', 'pause', 'resume'],
+  questions: ['collections'],
+};
+
+/** Every employee. Those marked coming soon are shown as such and do nothing. */
 export const EMPLOYEES: readonly EmployeeDefinition[] = [
   REVENUE_MANAGER,
-  { id: 'collections', defaultName: 'Collections', role: 'Collections Assistant', tagline: 'Will chase late payments politely, with your approval.', status: 'coming_soon', schedule: null, actions: [], questions: [] },
+  COLLECTIONS,
   { id: 'sales', defaultName: 'Sales', role: 'Sales Assistant', tagline: 'Will follow up on enquiries that did not book.', status: 'coming_soon', schedule: null, actions: [], questions: [] },
 ];
 export const employee = (id: string): EmployeeDefinition | undefined => EMPLOYEES.find(e => e.id === id);

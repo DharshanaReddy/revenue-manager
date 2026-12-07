@@ -9,6 +9,10 @@ export interface Fixture { text: string; want: Action; det?: true; note?: string
 const A = (refs: string[]) => refs;
 export const FIXTURES: Fixture[] = [
   { text: 'approve all', want: { type: 'approve_all' }, det: true },
+  { text: 'SEND REMINDERS', want: { type: 'decide_reminders', approve: true }, det: true, note: 'quick-reply payload' },
+  { text: 'SHOW REMINDERS', want: { type: 'ask_question', topic: 'collections', refs: [] }, det: true, note: 'quick-reply payload' },
+  { text: 'go ahead and chase the people who owe us', want: { type: 'decide_reminders', approve: true } },
+  { text: 'how much are tenants behind by at the moment?', want: { type: 'ask_question', topic: 'collections', refs: [] } },
   { text: 'APPROVE ALL', want: { type: 'approve_all' }, det: true, note: 'quick-reply payload' },
   { text: 'Approve all!', want: { type: 'approve_all' }, det: true },
   { text: 'approve everything 👍', want: { type: 'approve_all' }, det: true },

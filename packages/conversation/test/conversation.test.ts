@@ -232,3 +232,31 @@ describe('new-customer prices in chat', () => {
     expect((await say('approve street rates', as('viewer'))).text).toMatch(/Only an owner or manager/);
   });
 });
+
+describe('collections in chat (the second employee, same chat)', () => {
+  beforeEach(() => setup());
+  const owner = (fn: (c: W.Ctx) => Promise<unknown>) => withOrg(db, org, o => fn({ o, actor: { kind: 'user', userId: 'owner' }, now }));
+  const behind = () => owner(async c => {
+    await W.importData(c, { leases: [0, 1, 2, 3].map(i => ({ ...lease(i), ...(i === 0 ? { balanceDue: 9500, pastDueSince: '2026-06-05' } : {}) })), dataAsOf: now });
+    await W.saveTemplate(c, { ...T, kind: 'reminder' });
+    await W.setCollectionsSettings(c, { enabled: true, days: [3, 10] });
+    await W.planReminders(c);
+  });
+  it('parses the commands without the LLM', () => {
+    expect(parseCommand('Send reminders')).toEqual({ type: 'decide_reminders', approve: true });
+    expect(parseCommand("don't send the reminders")).toEqual({ type: 'decide_reminders', approve: false });
+    expect(parseCommand("who's behind?")).toEqual({ type: 'ask_question', topic: 'collections', refs: [] });
+  });
+  it('"who is behind" answers with unit numbers only; "send reminders" needs a YES; a viewer cannot', async () => {
+    expect((await say('send reminders')).text).toMatch(/No payment reminders are waiting/);
+    await behind();
+    const q = await say('who is behind');
+    expect(q.text).toMatch(/1 tenant is behind, £95 in all, by your records\. Unit 200 at Site A: £95, 10 days/);
+    expect(q.text).not.toMatch(/Priya|example\.test/);
+    expect((await say('send reminders', as('viewer'))).text).toMatch(/Only an owner or manager/);
+    const r = await say('send reminders');
+    expect(r.parts.find(p => p.type === 'card')).toMatchObject({ title: 'Send 1 payment reminder?', lines: ['Unit 200 at Site A: £95 owed, day 10 reminder', expect.stringMatching(/checked against today/)] });
+    expect((await say('yes')).text).toMatch(/1 reminder approved/);
+    expect((await withOrg(db, org, o => o.tx.select().from(s.paymentReminder)))[0]!.status).toBe('approved');
+  });
+});

@@ -41,7 +41,7 @@ export const inboundReceipt = pgTable('inbound_receipt', {
   id: id(), channel: text().notNull(), providerMessageId: text().notNull(), receivedAt: now(),
 }, t => [unique().on(t.channel, t.providerMessageId)]);
 
-export type ProactiveKind = 'plan_ready' | 'reminder' | 'weekly_report' | 'alert' | 'win' | 'street_plan' | 'unit_mix';
+export type ProactiveKind = 'plan_ready' | 'reminder' | 'weekly_report' | 'alert' | 'win' | 'street_plan' | 'unit_mix' | 'collections';
 /** Messages the product starts. Queued here, then sent by the worker respecting quiet hours and the daily limit. */
 export const proactiveMessage = pgTable('proactive_message', {
   id: id(), orgId: text().notNull(), userId: text().notNull(), kind: text().$type<ProactiveKind>().notNull(), urgent: boolean().notNull().default(false),

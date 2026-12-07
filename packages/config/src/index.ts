@@ -13,6 +13,7 @@ export const WHATSAPP_TEMPLATES = {
   unit_mix: { name: 'stowly_unit_mix', language: 'en', body: 'An idea for your unit mix: {{1}}. Reply to see the numbers.' },
   weekly_report: { name: 'stowly_weekly_report', language: 'en', body: 'Your weekly report is ready: {{1}}. Reply to see it.' },
   alert: { name: 'stowly_alert', language: 'en', body: 'Something needs a look: {{1}}. Reply to see details.' },
+  collections: { name: 'stowly_collections', language: 'en', body: 'Payment reminders: {{1}} ready to send to tenants who are behind. Nothing goes out until you approve. Reply to see them.' },
   win: { name: 'stowly_win', language: 'en', body: 'Proven lift is in: increases earned {{1}}/month more than not raising, after move-outs. Reply to see how.' },
   link_code: { name: 'stowly_link_code', language: 'en', body: 'Your code to link this number is {{1}}. It expires in 10 minutes.' },
 } as const;

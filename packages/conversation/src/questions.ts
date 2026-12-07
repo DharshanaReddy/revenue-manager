@@ -1,6 +1,6 @@
 import { desc, eq, gte, inArray } from 'drizzle-orm';
 import { s } from '@stowly/db';
-import { analyze, loadSettings, noticeStyleResults, requireRole, runWhatIf, streetComparison, unitMix, type Ctx } from '@stowly/workflows';
+import { analyze, HOLD_TEXT, listReminders, loadSettings, noticeStyleResults, requireRole, runWhatIf, streetComparison, unitMix, whoIsBehind, type Ctx } from '@stowly/workflows';
 import type { Action } from './actions.ts';
 import { Activity, type Part } from './parts.ts';
 import { loadPlan, plural, resolve, sumDelta } from './plan.ts';
@@ -26,6 +26,17 @@ export async function answer(c: Ctx, q: Ask, act: Activity): Promise<Part[]> {
         ...(sug ? [{ type: 'text' as const, text: `One idea: convert ${sug.convert} empty ${sug.fromLabel} into ${sug.into} ${sug.toLabel} at ${sug.site}. That could change rent by about ${plan.money(sug.monthlyDifference)} a month, before conversion costs. It's a suggestion only.` }] : []),
         { type: 'link', label: 'See the numbers and assumptions', path: '/unit-mix' },
       ];
+    }
+    case 'collections': {
+      const behind = await act.run('Checking who is behind on payments', () => whoIsBehind(c), r => plural(r.length, 'tenant'));
+      const waiting = await listReminders(c, ['pending_approval']);
+      const st = (await loadSettings(c)).org, plan = await loadPlan(c, []);
+      if (!behind.length) return [{ type: 'text', text: 'Nobody is behind on payments in your latest data.' }, { type: 'link', label: 'Collections', path: '/collections' }];
+      const total = behind.reduce((a, b) => a + b.lease.balanceDue, 0);
+      const parts: Part[] = [{ type: 'text', text: `${plural(behind.length, 'tenant')} ${behind.length === 1 ? 'is' : 'are'} behind, ${plan.money(total)} in all, by your records. ${behind.slice(0, 5).map(b => `Unit ${b.unit} at ${b.site.name}: ${plan.money(b.lease.balanceDue)}, ${b.daysLate} days${b.hold && b.hold !== 'NOT_DUE_YET' && b.hold !== 'DONE_FOR_NOW' ? ` (no reminder: ${HOLD_TEXT[b.hold]})` : ''}`).join('; ')}.` }];
+      if (!st.collections_enabled) parts.push({ type: 'text', text: 'Payment reminders are off. Set the days and the wording in Settings to switch them on.' });
+      else if (waiting.length) parts.push({ type: 'followup', text: `${plural(waiting.length, 'reminder')} ${waiting.length === 1 ? 'is' : 'are'} waiting. Reply "send reminders" or "skip reminders".` });
+      return [...parts, { type: 'link', label: 'Collections', path: '/collections' }];
     }
     case 'street_rates': {
       const rows = await act.run('Checking new-customer price suggestions', () => c.o.tx.select().from(s.streetRecommendation).where(eq(s.streetRecommendation.status, 'pending_approval')), r => plural(r.length, 'suggestion'));

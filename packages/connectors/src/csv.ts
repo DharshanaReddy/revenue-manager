@@ -4,12 +4,12 @@ import type { LeaseRow, RateRow, UnitRow, UnitTypeRow } from './types.ts';
 
 export const TEMPLATES = {
   units: ['site_id', 'unit_id', 'unit_label', 'unit_type', 'status', 'street_rate', 'area'],
-  leases: ['site_id', 'lease_id', 'unit_id', 'tenant_id', 'tenant_name', 'email', 'postal_address', 'move_in_date', 'move_out_date', 'current_rent', 'billing_day', 'status', 'on_promo', 'promo_end_date', 'delinquent', 'late_payment_last_6m'],
+  leases: ['site_id', 'lease_id', 'unit_id', 'tenant_id', 'tenant_name', 'email', 'postal_address', 'move_in_date', 'move_out_date', 'current_rent', 'billing_day', 'status', 'on_promo', 'promo_end_date', 'delinquent', 'late_payment_last_6m', 'balance_due', 'past_due_since'],
   rate_history: ['site_id', 'lease_id', 'old_rent', 'new_rent', 'effective_date'],
   competitors: ['site_id', 'unit_type', 'competitor', 'description', 'price', 'seen_on', 'source'],
 } as const;
 export type CsvKind = keyof typeof TEMPLATES;
-const OPTIONAL_COLUMNS = new Set(['area', 'late_payment_last_6m', 'email', 'postal_address', 'move_out_date', 'promo_end_date', 'on_promo', 'description']);
+const OPTIONAL_COLUMNS = new Set(['area', 'late_payment_last_6m', 'email', 'postal_address', 'move_out_date', 'promo_end_date', 'on_promo', 'description', 'balance_due', 'past_due_since']);
 
 export interface RowError { row: number; column: string; message: string }
 export interface Parsed<T> { data: T; errors: RowError[] }
@@ -96,7 +96,10 @@ export function parseLeases(text: string, currency: Currency): Parsed<LeaseRow[]
       moveInDate: r.date('move_in_date'), moveOutDate: r.date('move_out_date'), currentRent: r.money('current_rent'), billingDay: r.int('billing_day', 1, 31),
       status: r.oneOf('status', ['active', 'ended'] as const), onPromo: r.bool('on_promo') ?? false, promoEndDate: r.date('promo_end_date'),
       delinquent: r.bool('delinquent'), latePaymentLast6m: r.bool('late_payment_last_6m'),
+      balanceDue: r.money('balance_due'), pastDueSince: r.date('past_due_since'),
     };
+    if (row.balanceDue != null && row.balanceDue < 0) r.conflict('balance_due', 'balance_due must not be negative (leave it empty for none)');
+    if (row.balanceDue && !row.pastDueSince) r.conflict('past_due_since', 'past_due_since is required when balance_due is above zero');
     if (row.email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(row.email)) r.conflict('email', 'Not a valid email address');
     if (row.status === 'ended' && !row.moveOutDate) r.conflict('move_out_date', 'move_out_date is required when status is ended');
     if (row.moveInDate && row.moveOutDate && row.moveOutDate < row.moveInDate) r.conflict('move_out_date', 'move_out_date is before move_in_date');

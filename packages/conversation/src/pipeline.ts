@@ -3,7 +3,7 @@ import { checkEdit, formatMoney } from '@stowly/core';
 import { chat, s, withOrg, type OrgDb, type RootDb } from '@stowly/db';
 import { isLlmUnavailable, loadPrompt, redact, type Llm } from '@stowly/assistant';
 import type { StorageConnector } from '@stowly/connectors';
-import { approve, editAmount, getOrg, isWorkflowError, loadSettings, pause, reject, requireRole, resume, revert, runWhatIf, setNoticeStyleMode, startRun, updateSettings, decideStreet, noteMixInterest, WorkflowError, type Ctx } from '@stowly/workflows';
+import { approve, editAmount, getOrg, isWorkflowError, loadSettings, pause, reject, requireRole, resume, revert, runWhatIf, setNoticeStyleMode, startRun, updateSettings, decideStreet, decideReminders, listReminders, noteMixInterest, WorkflowError, type Ctx } from '@stowly/workflows';
 import { BUTTON, IntentEnvelope, parseCommand, type Action } from './actions.ts';
 import { Activity, toPlainText, type Part } from './parts.ts';
 import { answer } from './questions.ts';
@@ -23,6 +23,7 @@ type Exec =
   | { kind: 'set_cap'; pct: number }
   | { kind: 'notice_style'; style: 'experiment' | 'plain' | 'value' }
   | { kind: 'street'; ids: string[]; approve: boolean }
+  | { kind: 'reminders'; ids: string[]; approve: boolean }
   | { kind: 'resume' }
   | { kind: 'revert'; ids: string[] };
 
@@ -200,6 +201,16 @@ async function decide(c: Ctx, a: Action, d: Deps): Promise<Decision> {
       const d0 = await ask(c, { kind: 'street', ids: recs.map(x => x.r.id), approve: a.approve }, `${a.approve ? 'Change' : 'Skip'} ${plural(recs.length, 'new-customer price')}?`, null, [...lines, ...(recs.length > 6 ? [`and ${recs.length - 6} more`] : []), ...(a.approve ? ['Tenants already renting are not affected'] : [])]);
       return { parts: [...act.parts, ...d0.parts] };
     }
+    case 'decide_reminders': {
+      // Collections (D47): the same confirm step as everything else. Unit numbers and amounts only, no names.
+      const rows = await act.run('Checking payment reminders', () => listReminders(c, ['pending_approval']), r => plural(r.length, 'reminder'));
+      if (!rows.length) return withChips([text('No payment reminders are waiting.')]);
+      const org = await getOrg(c), f = (n: number) => formatMoney(n, org.currency, org.locale);
+      const lines = rows.slice(0, 6).map(({ r, unit, site }) => `Unit ${unit} at ${site}: ${f(r.balanceDue)} owed, day ${r.dayMark} reminder`);
+      const d0 = await ask(c, { kind: 'reminders', ids: rows.map(x => x.r.id), approve: a.approve }, `${a.approve ? 'Send' : 'Skip'} ${plural(rows.length, 'payment reminder')}?`, null,
+        [...lines, ...(rows.length > 6 ? [`and ${rows.length - 6} more`] : []), ...(a.approve ? ['Each is checked against today’s data first; anyone who has paid is skipped'] : [])]);
+      return { parts: [...act.parts, ...d0.parts] };
+    }
     case 'set_notice_style': {
       const what = a.style === 'experiment' ? 'Keep testing plain against value-framed letters' : a.style === 'value' ? 'Stop the letter test and send value-framed letters to everyone' : 'Stop the letter test and send plain letters to everyone';
       return ask(c, { kind: 'notice_style', style: a.style }, `${what}?`, null, ['Letters already sent are not changed']);
@@ -250,6 +261,10 @@ async function confirm(c: Ctx, d: Deps): Promise<Decision> {
       case 'street': {
         const n = await decideStreet(cc, x.ids, x.approve);
         return [{ type: 'result', label: x.approve ? `${plural(n, 'new-customer price')} approved` : `${plural(n, 'suggestion')} skipped` }, ...(x.approve ? [{ type: 'followup' as const, text: "I'll update them in your system, or give you a task if it can't be done automatically." }] : [])];
+      }
+      case 'reminders': {
+        const n = await decideReminders(cc, x.ids, x.approve);
+        return [{ type: 'result', label: x.approve ? `${plural(n, 'reminder')} approved` : `${plural(n, 'reminder')} skipped` }, ...(x.approve ? [{ type: 'followup' as const, text: 'They go out by email in the next few minutes, after a last check that the balance is still owed.' }] : [])];
       }
       case 'notice_style': {
         await setNoticeStyleMode(cc, x.style);

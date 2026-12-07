@@ -66,6 +66,8 @@ export const lease = pgTable('lease', {
   moveInDate: day(), moveOutDate: day(), currentRent: money(), billingDay: integer(),
   status: text().$type<'active' | 'ended' | 'missing_from_import'>().notNull(),
   onPromo: boolean().notNull().default(false), promoEndDate: day(), delinquent: boolean(), latePaymentLast6m: boolean(),
+  /** From the operator's system (D48), never estimated. Null: not supplied. */
+  balanceDue: money(), pastDueSince: day(),
 }, t => [unique().on(t.orgId, t.id), unique().on(t.orgId, t.siteId, t.externalId),
   foreignKey({ columns: [t.orgId, t.siteId], foreignColumns: [site.orgId, site.id] }),
   foreignKey({ columns: [t.orgId, t.unitId], foreignColumns: [unit.orgId, unit.id] }),
@@ -122,7 +124,7 @@ export const outcome = pgTable('outcome', {
 export const calibrationVersion = pgTable('calibration_version', { id: id(), orgId: org(), table: jsonb('move_out_table').$type<MoveOutTable>().notNull(), createdAt: now() });
 
 export const noticeTemplate = pgTable('notice_template', {
-  id: id(), orgId: org(), jurisdiction: text().notNull(), kind: text().$type<'increase' | 'correction'>().notNull(), version: integer().notNull(),
+  id: id(), orgId: org(), jurisdiction: text().notNull(), kind: text().$type<'increase' | 'correction' | 'reminder'>().notNull(), version: integer().notNull(),
   subject: text().notNull(), greeting: text().notNull(), closing: text().notNull(),
   /** Locked block. Empty until the operator supplies wording; this product writes no legal text. */
   requiredWording: text().notNull().default(''), createdAt: now(),
@@ -202,3 +204,18 @@ export const competitorPrice = pgTable('competitor_price', {
   id: id(), orgId: org(), unitTypeId: text().notNull(), competitor: text().notNull(), description: text().notNull().default(''),
   price: money().notNull(), seenOn: day().notNull(), source: text().notNull(), enteredBy: text().notNull(), via: text().$type<'form' | 'csv'>().notNull(), createdAt: now(),
 }, t => [unique().on(t.orgId, t.id), foreignKey({ columns: [t.orgId, t.unitTypeId], foreignColumns: [unitType.orgId, unitType.id] }).onDelete('cascade')]);
+
+export type ReminderStatus = 'draft' | 'pending_approval' | 'approved' | 'rejected' | 'expired' | 'cancelled' | 'sent' | 'failed';
+/**
+ * One payment reminder (D47-D49): one per lease, past-due episode and day-mark. Waits for a person's approval;
+ * re-checked against fresh data right before sending.
+ */
+export const paymentReminder = pgTable('payment_reminder', {
+  id: id(), orgId: org(), leaseId: text().notNull(), tenantId: text().notNull(), siteId: text().notNull(),
+  pastDueSince: day().notNull(), dayMark: integer().notNull(), balanceDue: money().notNull(),
+  status: text().$type<ReminderStatus>().notNull(), statusReason: text(), templateId: text(), subject: text(), body: text(),
+  attempts: integer().notNull().default(0), nextAttemptAt: at(), providerId: text(), lastError: text(),
+  decidedBy: text(), decidedAt: at(), sentAt: at(), version: text().notNull(), createdAt: now(),
+}, t => [unique().on(t.orgId, t.id), unique().on(t.orgId, t.leaseId, t.pastDueSince, t.dayMark),
+  foreignKey({ columns: [t.orgId, t.leaseId], foreignColumns: [lease.orgId, lease.id] }),
+  foreignKey({ columns: [t.orgId, t.tenantId], foreignColumns: [tenant.orgId, tenant.id] })]);

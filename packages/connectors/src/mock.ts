@@ -32,6 +32,9 @@ export function mockData(today: string, seed = 'demo'): MockData {
         moveInDate: g() < 0.005 ? null : moveIn, moveOutDate: null, currentRent: rent, billingDay: g() < 0.6 ? 1 : int(1, 31), status: 'active',
         onPromo: tenure < 3 && g() < 0.5, promoEndDate: null, delinquent: g() < 0.04, latePaymentLast6m: g() < 0.1,
       });
+      // Behind on payments: one month owed, past due for a few days to a few weeks (no extra random draws, so the rest of the data is unchanged).
+      const l = out.leases.at(-1)!;
+      if (l.delinquent) { l.balanceDue = rent; l.pastDueSince = addDays(today, -(2 + (Number(unitId) % 20))); }
       if (tenure > 14 && g() < 0.5) {
         const effectiveDate = addMonths(today, -int(3, tenure - 8));
         out.history.push({ siteId: s.siteId, leaseId, oldRent: Math.round(rent / 106) * 100, newRent: rent, effectiveDate });
