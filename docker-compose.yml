@@ -4,4 +4,22 @@ services:
     environment: { POSTGRES_USER: stowly, POSTGRES_PASSWORD: stowly_local_only, POSTGRES_DB: stowly }
     ports: ["5432:5432"]
     volumes: [pgdata:/var/lib/postgresql/data]
+
+  # Optional: the whole app in containers. `docker compose --profile app up --build`.
+  # Reads AUTH_SECRET and the rest from .env; the database address is set here.
+  web:
+    profiles: [app]
+    build: .
+    env_file: .env
+    environment: { DATABASE_URL: "postgres://stowly:stowly_local_only@postgres:5432/stowly", RUN_JOBS_IN_WEB: "0" }
+    ports: ["3000:3000"]
+    depends_on: [postgres]
+  worker:
+    profiles: [app]
+    build: .
+    command: ["npm", "run", "worker"]
+    env_file: .env
+    environment: { DATABASE_URL: "postgres://stowly:stowly_local_only@postgres:5432/stowly" }
+    depends_on: [postgres]
+
 volumes: { pgdata: {} }
