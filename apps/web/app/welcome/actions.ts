@@ -1,14 +1,13 @@
 'use server';
 import { redirect } from 'next/navigation';
 import { z } from 'zod';
-import { CURRENCIES, type KeptRow } from '@stowly/core';
+import { CURRENCIES, localeFor, type KeptRow } from '@stowly/core';
 import { withOrg } from '@stowly/db';
 import { createBusiness, importRentCheck, isWorkflowError, startRun } from '@stowly/workflows';
 import { app } from '@/lib/server.ts';
 import { chooseOrg, viewer } from '@/lib/session.ts';
 import { limits } from '@/lib/limits.ts';
 
-const LOCALE: Record<string, string> = { GBP: 'en-GB', USD: 'en-US', EUR: 'en-IE', CAD: 'en-CA', AUD: 'en-AU', NZD: 'en-NZ', JPY: 'ja-JP' };
 const Business = z.object({
   name: z.string().trim().min(1).max(120), currency: z.enum(CURRENCIES), siteName: z.string().trim().min(1).max(120), address: z.string().trim().min(1).max(300),
   timeZone: z.string().min(1).max(60), jurisdiction: z.string().trim().min(2).max(60), contact: z.string().trim().min(3).max(200),
@@ -28,7 +27,7 @@ export async function createBusinessAction(_: string | null, f: FormData): Promi
   const p = Business.safeParse(Object.fromEntries([...f].filter(([k]) => k !== 'another')));
   if (!p.success) return `Check ${p.error.issues.map(i => i.path.join('.')).join(', ')}.`;
   const { db } = await app();
-  try { await chooseOrg(await createBusiness(db, v.userId, { ...p.data, locale: LOCALE[p.data.currency] ?? 'en-GB' }, new Date())); } catch (e) { if (isWorkflowError(e)) return e.message; throw e; }
+  try { await chooseOrg(await createBusiness(db, v.userId, { ...p.data, locale: localeFor(p.data.currency) }, new Date())); } catch (e) { if (isWorkflowError(e)) return e.message; throw e; }
   return null;
 }
 

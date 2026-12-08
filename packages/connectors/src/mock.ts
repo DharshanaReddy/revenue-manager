@@ -15,7 +15,7 @@ export function mockData(today: string, seed = 'demo'): MockData {
   const int = (lo: number, hi: number) => lo + Math.floor(g() * (hi - lo + 1));
   let lastTenant: string | null = null;
   for (const s of SITES) {
-    out.sites.push({ siteId: s.siteId, name: s.name, address: '1 Example Road, Fernleigh', timeZone: 'Europe/London' });
+    out.sites.push({ siteId: s.siteId, name: s.name, address: '1 Example Road, Fernleigh, TX', timeZone: 'America/Chicago' });
     for (const [label, rate, area] of TYPES) out.types.push({ siteId: s.siteId, label, streetRate: rate, area });
     for (let i = 0; i < s.units; i++) {
       const [type, rate] = TYPES[i % 4]!, unitId = String(101 + i);
@@ -28,7 +28,7 @@ export function mockData(today: string, seed = 'demo'): MockData {
       lastTenant = tenantId;
       out.leases.push({
         siteId: s.siteId, leaseId, unitId, tenantId, tenantName: `Example Tenant ${tenantId}`,
-        email: g() < 0.92 ? `${tenantId.toLowerCase()}@example.test` : null, postalAddress: '2 Sample Street, Fernleigh',
+        email: g() < 0.92 ? `${tenantId.toLowerCase()}@example.test` : null, postalAddress: '2 Sample Street, Fernleigh, TX',
         moveInDate: g() < 0.005 ? null : moveIn, moveOutDate: null, currentRent: rent, billingDay: g() < 0.6 ? 1 : int(1, 31), status: 'active',
         onPromo: tenure < 3 && g() < 0.5, promoEndDate: null, delinquent: g() < 0.04, latePaymentLast6m: g() < 0.1,
       });

@@ -24,7 +24,7 @@ export function AddSite() {
       <Field label="Site ID in your files" name="externalId" required maxLength={60} defaultValue={v.externalId} hint="The value in the site_id column of your CSVs" />
       <Field label="Address" name="address" required maxLength={300} defaultValue={v.address} />
       <Field label="Time zone" name="timeZone" required defaultValue={v.timeZone ?? tz} key={tz} />
-      <Field label="Country or state (for notice rules)" name="jurisdiction" required maxLength={60} defaultValue={v.jurisdiction} />
+      <Field label="State (for notice rules)" name="jurisdiction" required maxLength={60} defaultValue={v.jurisdiction} hint="For example TX or CA." />
       <Field label="Contact details for tenant letters" name="contact" required maxLength={200} defaultValue={v.contact} />
       <div className="flex items-center gap-3 sm:col-span-2"><Button disabled={busy}>Add site</Button><Msg r={r} /></div>
     </form>

@@ -89,7 +89,7 @@ export default async function Setup() {
       </Card>
 
       <Card title="Tenant letter wording">
-        <p className="mb-3 text-sm text-stone-600">One set per country or state. Rents, dates and your contact details are always added by me and can&apos;t be removed. Write only what your adviser has approved: Stowly doesn&apos;t provide legal wording.</p>
+        <p className="mb-3 text-sm text-stone-600">One set per state. Rents, dates and your contact details are always added by me and can&apos;t be removed. Write only what your adviser has approved: Stowly doesn&apos;t provide legal wording.</p>
         {!jurisdictions.length && <p className="text-sm text-stone-600">Add a site first.</p>}
         {jurisdictions.map(j => (
           <div key={j} className="space-y-4">

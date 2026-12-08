@@ -13,8 +13,8 @@ const leaked = (reqs: Request[], ...needles: string[]) => reqs.filter(r => needl
 
 function csv(): string {
   const rows = ['Unit,Tenant Name,Email,Size,Monthly Rent,Street Rate,Move-In Date,Status'];
-  for (let i = 0; i < 40; i++) rows.push(`${MARK}-${i},Priya ${MARK},p${i}@${MARK}.test,10×10,"£${95 + (i % 10)}.00",£129.00,${String((i % 27) + 1).padStart(2, '0')}/03/2022,Occupied`);
-  for (let i = 0; i < 5; i++) rows.push(`V${i},,,10×10,,£129.00,,Vacant`);
+  for (let i = 0; i < 40; i++) rows.push(`${MARK}-${i},Priya ${MARK},p${i}@${MARK}.test,10×10,"$${95 + (i % 10)}.00",$129.00,03/${String((i % 27) + 1).padStart(2, '0')}/2022,Occupied`);
+  for (let i = 0; i < 5; i++) rows.push(`V${i},,,10×10,,$129.00,,Vacant`);
   return rows.join('\r\n');
 }
 
@@ -25,7 +25,7 @@ test('a CSV is read and checked without any request carrying its contents', asyn
   await expect(page.getByText('45 rows.', { exact: false })).toBeVisible();
   await expect(page.getByText(/Ignored as personal details: Tenant Name, Email/)).toBeVisible();
   await page.getByRole('button', { name: 'Check my rents' }).click();
-  await expect(page.getByText(/About £[\d,.]+\/month \(£[\d,.]+\/year\) you could add within a 10% cap/)).toBeVisible();
+  await expect(page.getByText(/About \$[\d,.]+\/month \(\$[\d,.]+\/year\) you could add within a 10% cap/)).toBeVisible();
   await expect(page.getByText(/40 of 40 tenants pay less than your street rate/)).toBeVisible();
   await expect(page.locator('main')).not.toContainText('Priya');
   expect(leaked(reqs, MARK, 'Priya')).toEqual([]);

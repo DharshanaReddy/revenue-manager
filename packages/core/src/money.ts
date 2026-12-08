@@ -3,6 +3,8 @@ export type Currency = 'USD' | 'GBP' | 'EUR' | 'CAD' | 'AUD' | 'NZD' | 'JPY';
 const EXPONENT: Record<Currency, number> = { USD: 2, GBP: 2, EUR: 2, CAD: 2, AUD: 2, NZD: 2, JPY: 0 };
 export const CURRENCIES = Object.keys(EXPONENT) as [Currency, ...Currency[]];
 export const exponentOf = (c: Currency): number => EXPONENT[c];
+/** The number and date style used for each currency's businesses. */
+export const localeFor = (c: Currency): string => ({ USD: 'en-US', GBP: 'en-GB', EUR: 'en-IE', CAD: 'en-CA', AUD: 'en-AU', NZD: 'en-NZ', JPY: 'ja-JP' } as Record<Currency, string>)[c] ?? 'en-US';
 
 export function assertMinor(n: number, label = 'amount'): void {
   if (!Number.isSafeInteger(n)) throw new Error(`${label} must be an integer number of minor units`);

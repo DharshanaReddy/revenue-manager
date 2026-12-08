@@ -18,12 +18,12 @@ export const metadata: Metadata = {
 /** A real calculation on the fictional sample rent roll, with a fixed date so the page doesn't change by itself. */
 function sampleResult(): RentCheckResult {
   const s = sampleRentRoll('2026-01-15');
-  const r = runRentCheck({ ...s, mapping: detectColumns(s.headers).mapping, currency: 'GBP', dateOrder: 'DMY', today: '2026-01-15' });
+  const r = runRentCheck({ ...s, mapping: detectColumns(s.headers).mapping, currency: 'USD', dateOrder: 'MDY', today: '2026-01-15' });
   if ('problem' in r) throw new Error(r.problem);
   return r;
 }
-const ICON: Record<string, string> = { revenue_manager: '£', collections: '⌛', sales: '✉' };
-const gbp = (n: number) => formatMoney(n, 'GBP', 'en-GB');
+const ICON: Record<string, string> = { revenue_manager: '$', collections: '⌛', sales: '✉' };
+const usd = (n: number) => formatMoney(n, 'USD', 'en-US');
 
 const FAQ: [string, string][] = [
   ['Will it change rents without asking me?', 'Not unless you choose that. New accounts start in shadow mode, where nothing reaches tenants. After that, every plan waits for your approval. There is an optional automatic mode for low- and medium-risk increases inside your limits; you have to switch it on and type a confirmation, high-risk tenants always wait for you, and everything is logged.'],
@@ -91,7 +91,7 @@ export default function Home() {
             <figcaption className="text-xs text-stone-500">Example with made-up data</figcaption>
             <p className="mt-2 text-sm text-stone-600">With a 7% limit, 50% of the gap, an 80% occupancy floor:</p>
             <dl className="mt-3 grid grid-cols-2 gap-4 sm:grid-cols-4">
-              {[['Increases', '31', 'now 38'], ['Extra per month', '+£930', 'now +£1,140'], ['Likely range', '£840–£1,010', ''], ['Expected move-outs', '~1.6', 'now ~2']].map(([l, v, n]) => (
+              {[['Increases', '31', 'now 38'], ['Extra per month', '+$930', 'now +$1,140'], ['Likely range', '$840–$1,010', ''], ['Expected move-outs', '~1.6', 'now ~2']].map(([l, v, n]) => (
                 <div key={l}><dt className="text-xs text-stone-500">{l}</dt><dd className="text-lg font-semibold tabular-nums">{v}</dd>{n && <dd className="text-xs text-stone-500">{n}</dd>}</div>))}
             </dl>
           </figure>
@@ -132,9 +132,9 @@ export default function Home() {
             </div>
             <figure className="rounded-2xl border border-stone-200 bg-stone-50 p-5">
               <figcaption className="text-xs text-stone-500">Sample result, calculated from the check&apos;s built-in example rent roll ({r.rows} units, made up)</figcaption>
-              <p className="mt-2 text-lg">About <strong>{gbp(r.addMonthly)}/month</strong> ({gbp(r.addYearly)}/year) within a {r.maxIncreasePct}% cap.</p>
-              <p className="text-sm text-stone-600">{r.belowMarket} of {r.occupied} tenants pay less than the street rate; total gap {gbp(r.gapMonthly)}/month.</p>
-              <ul className="mt-3 space-y-1 text-sm">{r.byType.slice(0, 4).map(t => <li key={t.type} className="flex justify-between"><span>{t.type}</span><span className="tabular-nums">+{gbp(t.addMonthly)} of {gbp(t.gapMonthly)}</span></li>)}</ul>
+              <p className="mt-2 text-lg">About <strong>{usd(r.addMonthly)}/month</strong> ({usd(r.addYearly)}/year) within a {r.maxIncreasePct}% cap.</p>
+              <p className="text-sm text-stone-600">{r.belowMarket} of {r.occupied} tenants pay less than the street rate; total gap {usd(r.gapMonthly)}/month.</p>
+              <ul className="mt-3 space-y-1 text-sm">{r.byType.slice(0, 4).map(t => <li key={t.type} className="flex justify-between"><span>{t.type}</span><span className="tabular-nums">+{usd(t.addMonthly)} of {usd(t.gapMonthly)}</span></li>)}</ul>
             </figure>
           </div>
         </section>

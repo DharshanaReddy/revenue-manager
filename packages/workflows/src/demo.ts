@@ -8,9 +8,9 @@ import type { Ctx } from './base.ts';
 
 /** A fictional operator with 3 sites and about 600 units, owned by `ownerUserId`, with one plan waiting. */
 export async function seedDemo(db: RootDb, ownerUserId: string, now: Date): Promise<{ orgId: string; runId: string }> {
-  const orgId = await createOrganization(db, { name: 'Fernleigh Storage (demo)', currency: 'GBP', locale: 'en-GB', ownerUserId });
+  const orgId = await createOrganization(db, { name: 'Fernleigh Storage (demo)', currency: 'USD', locale: 'en-US', ownerUserId });
   await db.update(s.organization).set({ featureEnabled: true }).where(eq(s.organization.id, orgId));
-  const data = mockData(localDate(now, 'Europe/London'));
+  const data = mockData(localDate(now, 'America/Chicago'));
   const runId = await withOrg(db, orgId, async o => {
     const c: Ctx = { o, actor: { kind: 'user', userId: ownerUserId }, now };
     for (const x of data.sites) {

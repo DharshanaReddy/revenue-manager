@@ -79,6 +79,10 @@ The LLM runs on claude-opus-5-5 at low effort with Anthropic's automatic refusal
 - **Several businesses per sign-in:** "Add another business" on Getting started; a switcher at the top of every page when you have more than one. Each business stays fully separate (row-level security); the choice is a cookie that can only pick a business you already belong to.
 - **Docker:** `Dockerfile` (one image for web and worker, Node 24) and `docker compose --profile app up --build` for Postgres, web and worker together. Not yet built or run here (no Docker on this machine).
 
+## United States first
+
+The first launch market is the US. Defaults are now US dollars and US style: the fictional demo business uses USD, `en-US` and Central time (Texas addresses); the free rent check assumes dollars and month/day/year dates unless the file says otherwise; sign-up defaults to USD and asks for the state (for example TX) that the notice wording belongs to; the website and its example conversation use dollars. Other currencies still work per business. Notice periods and wording stay the owner's to confirm per site, because they differ by state. Texting (SMS/WhatsApp) should stay off for US tenants until consent rules are checked.
+
 ## Marketing site
 
 `/` is the public landing page (the app itself starts at `/chat`). It has the hero and free-rent-check call to action, the "Meet your AI employees" demo built from the real chat components (scripts in `apps/web/app/(marketing)/demo-scripts.ts`, one per employee; it respects reduced motion), how it works, what-if, proven lift, control, data, a rent-check sample calculated from the built-in example, team hand-offs, seasonal timing, letters, and FAQs. SEO metadata, Open Graph image, `sitemap.xml` and `robots.txt` (the app and links are kept out of search).

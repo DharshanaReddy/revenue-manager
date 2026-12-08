@@ -13,7 +13,7 @@ const [user] = await db.insert(s.appUser).values({ email, name: 'Demo owner' }).
 const { orgId, runId } = await seedDemo(db, user!.id, now);
 await withOrg(db, orgId, async o => {
   const [r] = await o.tx.select().from(s.run).where(eq(s.run.id, runId));
-  const f = (n: number) => formatMoney(n, 'GBP', 'en-GB'), fc = r!.forecast;
+  const f = (n: number) => formatMoney(n, 'USD', 'en-US'), fc = r!.forecast;
   console.log(r!.counts);
   console.log(`${fc.count} increases, +${f(fc.grossMonthly)}/month before move-outs; estimate ${f(fc.extraMonthly.p10)}-${f(fc.extraMonthly.p90)}, ~${fc.moveOuts.expected.toFixed(1)} move-outs, 12-month net ${f(fc.net12m.expected)} (default assumptions)`);
   for (const x of (await o.tx.select().from(s.recommendation)).slice(0, 3)) console.log(' -', x.explanation);

@@ -34,11 +34,11 @@ export function Welcome({ hasBusiness, another = false }: { hasBusiness: boolean
         {another && <input type="hidden" name="another" value="1" />}
         <Field label="Business name" name="name" required maxLength={120} />
         <label className="flex flex-col gap-1 text-sm"><span className="font-medium">Currency</span>
-          <select name="currency" defaultValue={kept?.currency ?? 'GBP'} className="rounded-lg border border-stone-300 bg-white px-3 py-2">{CURRENCIES.map(c => <option key={c}>{c}</option>)}</select></label>
+          <select name="currency" defaultValue={kept?.currency ?? 'USD'} className="rounded-lg border border-stone-300 bg-white px-3 py-2">{CURRENCIES.map(c => <option key={c}>{c}</option>)}</select></label>
         <Field label="First site's name" name="siteName" required maxLength={120} />
         <Field label="Site address" name="address" required maxLength={300} />
         <Field label="Time zone" name="timeZone" required value={tz} onChange={e => setTz(e.target.value)} />
-        <Field label="Country or state (for notice rules)" name="jurisdiction" required maxLength={60} hint="You confirm notice periods and wording on the Getting started page before anything reaches tenants." />
+        <Field label="State (for notice rules)" name="jurisdiction" required maxLength={60} hint="For example TX or CA. You confirm notice periods and wording on the Getting started page before anything reaches tenants." />
         <Field label="Contact details for tenant letters" name="contact" required maxLength={200} hint="For example the office phone number or email" />
         <ErrorText>{err}</ErrorText>
         <Button disabled={creating}>Continue</Button>

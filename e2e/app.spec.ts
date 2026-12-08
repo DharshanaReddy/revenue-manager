@@ -44,7 +44,7 @@ test('approvals page: an edit above the limit is refused with the maximum', asyn
   await page.getByRole('button', { name: 'Why / change' }).first().click();
   await page.getByLabel('New rent').fill('9999');
   await page.getByRole('button', { name: 'Set and approve' }).click();
-  await expect(page.getByText(/above your limit\. The most allowed is £[\d,.]+\./)).toBeVisible();
+  await expect(page.getByText(/above your limit\. The most allowed is \$[\d,.]+\./)).toBeVisible();
 });
 
 test('what-if prices a different limit without saving it', async () => {
@@ -58,7 +58,7 @@ test('chat: approve all needs a YES, then shows real results and locks the card'
   await page.goto('/chat');
   await page.getByLabel(/Message Robin/).fill('approve all');
   await page.getByRole('button', { name: 'Send' }).click();
-  const card = page.getByText(/^Approve \d+ increases \(\+£[\d,.]+\/month before move-outs\)\?$/);
+  const card = page.getByText(/^Approve \d+ increases \(\+\$[\d,.]+\/month before move-outs\)\?$/);
   await expect(card).toBeVisible();
   await expect(page.getByText('Checking your plan')).toBeVisible();
   await page.getByRole('button', { name: 'Confirm' }).click();
@@ -117,7 +117,7 @@ test('getting started: the checklist shows, and a rent roll with a bad row saves
   await page.locator('input[name=leases]').setInputFiles({ name: 'leases.csv', mimeType: 'text/csv', buffer: Buffer.from(`${header}X,L1,U1,T1,Test,2026-13-01,abc,1,active,no\n`) });
   await page.getByRole('button', { name: 'Upload' }).click();
   await expect(page.getByText('Nothing was saved. 2 problems:')).toBeVisible();
-  await expect(page.getByText('Leases, row 2 (current_rent): "abc" is not a GBP amount (use 95 or 95.00)')).toBeVisible();
+  await expect(page.getByText('Leases, row 2 (current_rent): "abc" is not a USD amount (use 95 or 95.00)')).toBeVisible();
 });
 
 test('a business choice for a business the person does not belong to is ignored', async () => {

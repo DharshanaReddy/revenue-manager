@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
 import { ActivityChip, ApprovalCard, MessageBubble } from '@stowly/chat-ui';
-import { CURRENCIES, FIELD_LABELS, FIELDS, formatMoney, TEMPLATE_CSV, type Currency, type DateOrder, type Mapping, type RentCheckResult } from '@stowly/core';
+import { CURRENCIES, FIELD_LABELS, FIELDS, formatMoney, localeFor, TEMPLATE_CSV, type Currency, type DateOrder, type Mapping, type RentCheckResult } from '@stowly/core';
 import { Button } from '@/components/ui.tsx';
 import type { FromWorker, ToWorker } from './worker.ts';
 import { summaryPdf } from './pdf.ts';
@@ -9,19 +9,18 @@ import { summaryPdf } from './pdf.ts';
 type Loaded = Extract<FromWorker, { kind: 'loaded' }>;
 export const KEEP_KEY = 'stowly.rentCheck.kept';
 const today = () => new Date().toISOString().slice(0, 10);
-const localeFor = (c: Currency) => ({ GBP: 'en-GB', USD: 'en-US', EUR: 'en-IE', CAD: 'en-CA', AUD: 'en-AU', NZD: 'en-NZ', JPY: 'ja-JP' } as Record<Currency, string>)[c] ?? 'en-GB';
 
 export function RentCheck() {
   const worker = useRef<Worker | null>(null);
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [mapping, setMapping] = useState<Mapping>({});
-  const [currency, setCurrency] = useState<Currency>('GBP');
-  const [dateOrder, setDateOrder] = useState<DateOrder>('DMY');
+  const [currency, setCurrency] = useState<Currency>('USD');
+  const [dateOrder, setDateOrder] = useState<DateOrder>('MDY');
   const [result, setResult] = useState<{ r: RentCheckResult; ms: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [kept, setKept] = useState(false);
-  const currencyRef = useRef<Currency>('GBP');
+  const currencyRef = useRef<Currency>('USD');
   useEffect(() => { currencyRef.current = currency; }, [currency]);
 
   useEffect(() => {

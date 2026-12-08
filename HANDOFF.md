@@ -208,9 +208,8 @@ Nothing below has been built against a guessed API. Each one needs the vendor's 
 ## 4. TODOs
 
 **Waiting on you**
-- Launch country or states. Notice periods, letter wording, Collections and SMS opt-out rules depend on it. **Don't switch Collections on for real tenants until those rules are checked.**
-- A permanent project folder. This work currently lives in a folder the app made for this session.
-- Node 24 and Docker running, to test the worker and real Postgres (including two workers at once).
+- Launch market: **United States** (decided). Which states first? Notice periods, letter wording, Collections and SMS consent rules differ by state. **Don't switch Collections or texting on for real tenants until a US lawyer has checked them.**
+- Docker Desktop started (it is installed), to test the worker and real Postgres (including two workers at once).
 - An OK to spend money on the live LLM intent test (`npm run eval:intents -- --live`).
 - Vendor access, email and messaging providers (section 3).
 
