@@ -103,6 +103,6 @@ Counters reset when a process restarts. The worker's counters are in its logs on
 - Real providers for tenant email, owner email, WhatsApp, SMS, speech-to-text and storage software are not connected.
 - Collections: confirm the rules in your launch country or states before switching it on for anyone (debt collection and self-storage rules differ). Reminders only go when the site's data is under 2 days old, so a stale import pauses them.
 - SMS opt-out: confirm the provider's own STOP handling and the rules in your launch country before going live; this code unlinks the number and sends nothing back.
-- The Dockerfile has not been built or run yet. It keeps the whole repository in the image because migrations and prompts are found by walking up from the working directory, so the image is larger than it needs to be.
-- Not tested against a real Postgres server, including two workers at once (Docker was not available).
+- The Dockerfile keeps the whole repository in the image because migrations and prompts are found by walking up from the working directory, so the image is larger than it needs to be.
+- Two workers at once on real Postgres has not been tested yet. One web server and one worker on Postgres 17 were run with Docker Desktop.
 - Rate limits are per instance (see above).

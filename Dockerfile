@@ -1,4 +1,4 @@
-# One image for both the web app and the worker. Untested here (Docker wasn't available when it was written).
+# One image for both the web app and the worker. Tested with Docker Desktop 27 (web, worker and Postgres via compose).
 #   docker build -t stowly .
 #   web:    docker run --env-file .env -p 3000:3000 stowly
 #   worker: docker run --env-file .env stowly npm run worker

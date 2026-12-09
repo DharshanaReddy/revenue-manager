@@ -77,7 +77,7 @@ The LLM runs on claude-opus-5-5 at low effort with Anthropic's automatic refusal
 - **Getting started** (`/setup`, where sign-up now leads): add sites (with the site ID used in your CSVs), upload units, leases and past rent changes together (any bad row saves nothing, and every problem is listed), confirm each site's notice period, save increase and correction letter wording per country or state, switch the Revenue Manager on (still shadow mode), and make a first plan. Header-only CSV templates download from the page. Uploads up to 8 MB per file.
 - **One reminder email per tenant:** a tenant with several late units (under the same letter wording) gets one email listing each unit, amount and date. Each unit's reminder is still approved, re-checked and recorded on its own.
 - **Several businesses per sign-in:** "Add another business" on Getting started; a switcher at the top of every page when you have more than one. Each business stays fully separate (row-level security); the choice is a cookie that can only pick a business you already belong to.
-- **Docker:** `Dockerfile` (one image for web and worker, Node 24) and `docker compose --profile app up --build` for Postgres, web and worker together. Not yet built or run here (no Docker on this machine).
+- **Docker:** `Dockerfile` (one image for web and worker, Node 24) and `docker compose --profile app up --build` for Postgres, web and worker together. Built and run with Docker Desktop: the site, the rent check, migrations and the worker all start.
 
 ## United States first
 

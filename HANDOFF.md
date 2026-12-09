@@ -209,13 +209,13 @@ Nothing below has been built against a guessed API. Each one needs the vendor's 
 
 **Waiting on you**
 - Launch market: **United States** (decided). Which states first? Notice periods, letter wording, Collections and SMS consent rules differ by state. **Don't switch Collections or texting on for real tenants until a US lawyer has checked them.**
-- Docker Desktop started (it is installed), to test the worker and real Postgres (including two workers at once).
+- Two workers at once on real Postgres is still untested.
 - An OK to spend money on the live LLM intent test (`npm run eval:intents -- --live`).
 - Vendor access, email and messaging providers (section 3).
 
 **In the code**
 - Marketing site placeholders: `TODO: real booking link`, `TODO: real stat once customers have 90-day results`, `TODO: company details, privacy policy and terms links` (in `apps/web/app/(marketing)/page.tsx`).
-- Build and run the Dockerfile once Docker is available. Rate limits are per instance, so they need a shared store with more than one web server.
+- Rate limits are per instance, so they need a shared store with more than one web server.
 - Collections: payments only show up through the next import.
 - Repeat forecast calibration needs a rule (it calibrates once per organization).
 

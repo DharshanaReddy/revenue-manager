@@ -10,13 +10,14 @@ services:
   web:
     profiles: [app]
     build: .
+    image: stowly:local
     env_file: .env
     environment: { DATABASE_URL: "postgres://stowly:stowly_local_only@postgres:5432/stowly", RUN_JOBS_IN_WEB: "0" }
     ports: ["3000:3000"]
     depends_on: [postgres]
   worker:
     profiles: [app]
-    build: .
+    image: stowly:local # built once, by the web service
     command: ["npm", "run", "worker"]
     env_file: .env
     environment: { DATABASE_URL: "postgres://stowly:stowly_local_only@postgres:5432/stowly" }
