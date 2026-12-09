@@ -114,11 +114,11 @@ Risk weights and move-out probabilities are placeholders, not research. Public h
 
 ## Not built or not verified
 
-- The pg-boss worker has not run: it needs Node 22.12+ and a Postgres server (this machine has Node 20 and no Docker). The jobs it runs are tested; locally the dev server runs them.
+- The pg-boss worker has run only in Docker (Node 24, Postgres 17, one worker). Two workers at once is untested. Locally the dev server runs the jobs.
 - No tenant email provider, so approved notices wait and nothing is applied in the demo.
 - Real WhatsApp, SMS, speech-to-text and email providers: only fakes. No webhook routes until a provider is chosen.
 - Retention offers need a tenant email provider and `APP_URL`, so the demo makes none. The tenant's offer page was checked in the browser only with an invalid link; the offer flow itself is covered by tests.
-- The Dockerfile and compose services have not been built or run (no Docker here). Rate limits are per instance (see the runbook).
+- Rate limits are per instance (see the runbook).
 - Concurrency across real connections: locks are written but PGlite has one connection.
 - The live LLM intent accuracy has not been measured (needs an API key and your OK to spend).
 - Real storage-software connectors (D50): blocked until vendor API access and documentation exist. Only the mock and CSV connectors are real.
