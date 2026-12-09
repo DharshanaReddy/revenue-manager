@@ -2,7 +2,7 @@
  * Records a short walkthrough video of the product with made-up demo data, for showing people.
  *   npm run demo:video
  * Starts the same fresh, fictional app the end-to-end tests use (port 3100; stop `npm run dev` first),
- * drives it in Chromium with captions, and saves demo-video/stowly-demo.webm (git ignores that folder).
+ * drives it in Chromium with captions, and saves demo-video/revenue-manager-demo.webm (git ignores that folder).
  * Set E2E_SKIP_BUILD=1 to reuse the last production build.
  */
 import { spawn, spawnSync } from 'node:child_process';
@@ -44,10 +44,10 @@ const scroll = async (page: Page, px: number, ms = 1500) => { await page.mouse.w
 async function record(page: Page): Promise<void> {
   // 1. The public site.
   await page.goto(`${BASE}/`);
-  await caption(page, 'Stowly: AI employees for self-storage operators. Everything in this video is made-up demo data.', 4500);
+  await caption(page, 'The Revenue Manager: a 6th AI employee for Landlord, built by Dharshana. All data in this video is made up.', 5000);
   const demo = page.getByLabel('Example conversation');
   await demo.scrollIntoViewIfNeeded();
-  await caption(page, 'The Revenue Manager finds tenants paying below market and plans fair increases. The owner approves in chat.', 9000);
+  await caption(page, 'Landlord’s AI employees cover sales, overdue rent, ads, search and data. This one covers pricing: it finds tenants paying below market and plans fair increases.', 9000);
 
   // 2. The free rent check: runs in the browser, the file never leaves the computer.
   await page.goto(`${BASE}/rent-check`);
@@ -87,6 +87,9 @@ async function record(page: Page): Promise<void> {
   // 6. Chat: approve with a confirmation.
   await page.goto(`${BASE}/chat`);
   await caption(page, 'Or just ask in chat. (WhatsApp and email chat are built and wait for a provider to be connected.)', 2500);
+  await page.getByLabel(/Message Robin/).fill('what if I cap at 7%');
+  await page.getByRole('button', { name: 'Send' }).click();
+  await caption(page, 'Questions in plain language. The figures come from fixed pricing rules the owner controls, never from the AI.', 5500);
   await page.getByLabel(/Message Robin/).fill('approve all');
   await page.getByRole('button', { name: 'Send' }).click();
   await page.getByRole('button', { name: 'Confirm' }).waitFor();
@@ -94,13 +97,8 @@ async function record(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Confirm' }).click();
   await page.getByText('Done ✓').waitFor();
   await caption(page, 'Approved. Notices go out only after the notice period the owner confirmed for each site.', 4000);
-  await page.getByLabel(/Message Robin/).fill('who is behind on payments');
-  await page.getByRole('button', { name: 'Send' }).click();
-  await caption(page, 'The second AI employee, Collections, answers in the same chat.', 5000);
 
-  // 7. Collections and competitor prices.
-  await page.goto(`${BASE}/collections`);
-  await caption(page, 'Collections: polite payment reminders, off until the owner sets the days and the wording. Every batch needs approval.', 5000);
+  // 7. Competitor prices.
   await page.goto(`${BASE}/competitors`);
   await caption(page, 'Competitor prices entered by the team, each with where and when it was seen. Nothing is collected automatically.', 4500);
 
@@ -109,7 +107,9 @@ async function record(page: Page): Promise<void> {
   await caption(page, 'A weekly report of what was applied and what it earns.', 3500);
   await page.goto(`${BASE}/results`);
   await caption(page, 'Proven lift: after 90 days, a held-back group shows what increases really earned. This new demo has no results yet.', 4500);
-  await caption(page, 'Stowly. Data stays with each operator. The AI never sets a price.', 4000);
+  await page.goto(`${BASE}/#team`);
+  await caption(page, 'Built to work alongside Landlord’s five AI employees: for example, no rent rise for a tenant the Debt Collector is chasing.', 6000);
+  await caption(page, 'Revenue Manager, built by Dharshana. An independent proposal, not affiliated with Landlord.', 5000);
 }
 
 async function main(): Promise<void> {
@@ -129,8 +129,8 @@ async function main(): Promise<void> {
     try { await record(page); } finally { await context.close(); await browser.close(); }
     const file = readdirSync(OUT).find(f => f.endsWith('.webm'));
     if (!file) throw new Error('No video was written');
-    renameSync(join(OUT, file), join(OUT, 'stowly-demo.webm'));
-    console.log(`Saved ${join(OUT, 'stowly-demo.webm')}`);
+    renameSync(join(OUT, file), join(OUT, 'revenue-manager-demo.webm'));
+    console.log(`Saved ${join(OUT, 'revenue-manager-demo.webm')}`);
   } finally { stop(); }
 }
 

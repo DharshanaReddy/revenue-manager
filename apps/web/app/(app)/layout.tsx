@@ -6,7 +6,7 @@ import { app } from '@/lib/server.ts';
 import { asMember, viewer } from '@/lib/session.ts';
 import { switchOrgAction } from './org-actions.ts';
 
-const NAV = [['/chat', 'Chat'], ['/setup', 'Getting started'], ['/inbox', 'Approvals'], ['/street-rates', 'New-customer prices'], ['/competitors', 'Competitors'], ['/unit-mix', 'Unit mix'], ['/collections', 'Collections'], ['/report', 'Report'], ['/history', 'History'], ['/tasks', 'Tasks'], ['/results', 'Results'], ['/settings', 'Settings']] as const;
+const NAV = [['/chat', 'Chat'], ['/setup', 'Getting started'], ['/inbox', 'Approvals'], ['/street-rates', 'New-customer prices'], ['/competitors', 'Competitors'], ['/unit-mix', 'Unit mix'], ['/report', 'Report'], ['/history', 'History'], ['/tasks', 'Tasks'], ['/results', 'Results'], ['/settings', 'Settings']] as const;
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const { org, mode, paused } = await asMember(async c => {

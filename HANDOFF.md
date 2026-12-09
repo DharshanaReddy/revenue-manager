@@ -1,4 +1,4 @@
-# Stowly: hand-off
+# Revenue Manager (working name Stowly): hand-off
 
 The final summary of the build (7 Dec 2026). Phases 1, 1B, the marketing site, Phase 2 and Phase 3 are complete and approved.
 Saved at `C:\Users\DELL\OneDrive\Desktop\Stowly` (synced by OneDrive) and in the private GitHub repository `DharshanaReddy/stowly` (work on branch `phase-1`). Nothing is deployed.
@@ -6,6 +6,7 @@ Saved at `C:\Users\DELL\OneDrive\Desktop\Stowly` (synced by OneDrive) and in the
 - Decisions and their reasons: [PLAN.md](PLAN.md). D1–D50 are numbered; Phase 3 choices were made with the safest option and are listed in section 10.
 - Operating it: [RUNBOOK.md](RUNBOOK.md). Partner events: [docs/events.md](docs/events.md).
 - Verified at hand-off: `npm run check` (types, lint, 308 unit and integration tests) and `npm run e2e` (21 browser tests) all pass.
+- **9 Dec 2026, pitch version:** rebranded as "Revenue Manager, built by Dharshana", a proposal for a 6th AI employee for Landlord (uselandlord.com), not affiliated. The product name and pitch details live in `packages/config` (`PRODUCT`, `PITCH`). The landing page shows only the Revenue Manager and how it would work with Landlord's five employees; Collections is hidden from the nav, website and video (its page and code remain). The site is kept out of search. Video: `demo-video/revenue-manager-demo.webm` (`npm run demo:video`). Verified: 310 tests and 23 browser tests pass.
 
 ---
 

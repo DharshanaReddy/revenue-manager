@@ -1,8 +1,21 @@
-# Stowly
+# Revenue Manager: a 6th AI employee for self-storage
 
-AI Revenue Manager for self-storage operators. See [PLAN.md](PLAN.md) for approved decisions.
+**Built by Dharshana** as a proposal for [Landlord](https://uselandlord.com), whose AI employees already cover sales and support, debt collection, Google Ads, AEO/SEO and data analysis. This one covers **pricing**. It is an independent project, not affiliated with or endorsed by Landlord, and every business, tenant and number in it is made up.
 
-**Status: Phases 1, 1B, 2 and 3 and the marketing site are complete. [HANDOFF.md](HANDOFF.md) has the file-by-file summary, what real connectors and providers need, TODOs and assumptions. See [RUNBOOK.md](RUNBOOK.md) for running and operating it, and [docs/events.md](docs/events.md) for partner integrations.**
+**What it does.** Every week the Revenue Manager (named Robin in the demo) reads the operator's rent roll, finds tenants paying well below what new customers pay, and messages the owner a plan: how many increases, what they should earn after likely move-outs, and the risk. Nothing happens until the owner replies yes. A random held-back group then proves what the increases really earned after 90 and 180 days.
+
+**How it fits next to the other five** (built today / proposed hand-off):
+- *Debt Collector:* tenants behind on rent get no increase by default, and a signed webhook can flag them / the Debt Collector tells it who is being chased.
+- *Sales & Customer Support:* every increase has a plain-English reason, and new-customer prices are suggested weekly / Support quotes approved prices and explains increases.
+- *Google Ads Manager:* unit mix shows which sizes sit empty / ad spend goes to those sizes.
+- *AEO & SEO Marketer:* owner-approved prices per size / prices online stay current.
+- *Professional Data Analyst:* held-back groups measure real results / it can answer "what did pricing earn?" with a proven number.
+
+**Design principles.** The AI never sets a price: every figure comes from fixed pricing rules the owner controls, and every number the AI writes is checked. Tenant names and contact details never reach the AI. Each operator's data is sealed off with database row-level security. Two-step sign-in, an audit log that cannot be edited, shadow mode first, hard limits, undo.
+
+**Stack.** TypeScript, Next.js 16, Postgres (PGlite in tests), Drizzle, pg-boss, Claude for understanding messages. 310 unit and integration tests plus 23 browser tests (Playwright). Docker setup included.
+
+The sections below are the technical notes. [HANDOFF.md](HANDOFF.md) has the file-by-file summary, [PLAN.md](PLAN.md) the design decisions, and [RUNBOOK.md](RUNBOOK.md) running and operating it. A collections assistant (payment reminders) was also built during development; it is hidden from the pitch because Landlord already has a Debt Collector, and its page is still at `/collections`.
 
 ## Run
 

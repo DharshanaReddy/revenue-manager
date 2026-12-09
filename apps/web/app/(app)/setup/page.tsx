@@ -105,7 +105,7 @@ export default async function Setup() {
             })}
           </div>
         ))}
-        <p className="mt-3 text-sm text-stone-500">Value points, the letter style test and previews are in <Link href="/settings" className="text-teal-700 underline">Settings → Tenant letters</Link>. Payment reminder wording is on the <Link href="/collections" className="text-teal-700 underline">Collections</Link> page.</p>
+        <p className="mt-3 text-sm text-stone-500">Value points, the letter style test and previews are in <Link href="/settings" className="text-teal-700 underline">Settings → Tenant letters</Link>.</p>
       </Card>
 
       <p className="text-sm text-stone-500">Run more than one business? <Link href="/welcome?another=1" className="text-teal-700 underline">Add another business</Link>. Each one is kept completely separate, and you switch between them at the top of the page.</p>

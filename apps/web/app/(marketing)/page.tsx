@@ -1,18 +1,19 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { PRODUCT } from '@stowly/config';
+import { PITCH, PRODUCT } from '@stowly/config';
 import { formatMoney, runRentCheck, sampleRentRoll, detectColumns, type RentCheckResult } from '@stowly/core';
-import { EMPLOYEES } from '@stowly/employees';
+import { REVENUE_MANAGER } from '@stowly/employees';
 import { SCRIPTS } from './demo-scripts.ts';
 import { EmployeeDemo, type DemoEmployee } from './employee-demo.tsx';
 
-const TITLE = `${PRODUCT.name}: an AI revenue manager for self-storage`;
-const DESCRIPTION = 'Finds tenants paying below market, messages you a plan with what it will earn and risk, waits for your OK, and proves the result with a held-back group. Check your rents free.';
+const TITLE = `${PRODUCT.name}: a 6th AI employee for self-storage, built by ${PITCH.builtBy}`;
+const DESCRIPTION = `A proposal for ${PITCH.company}: an AI employee for pricing. It finds tenants paying below market, plans fair increases within the owner's limits, waits for a yes, and proves what they earned.`;
 export const metadata: Metadata = {
   title: { absolute: TITLE }, description: DESCRIPTION,
   openGraph: { title: TITLE, description: DESCRIPTION, type: 'website', siteName: PRODUCT.name },
   twitter: { card: 'summary_large_image', title: TITLE, description: DESCRIPTION },
-  robots: { index: true, follow: true },
+  // A proposal, not a public product: kept out of search so it is never mistaken for Landlord's own site.
+  robots: { index: false, follow: false },
 };
 
 /** A real calculation on the fictional sample rent roll, with a fixed date so the page doesn't change by itself. */
@@ -22,26 +23,39 @@ function sampleResult(): RentCheckResult {
   if ('problem' in r) throw new Error(r.problem);
   return r;
 }
-const ICON: Record<string, string> = { revenue_manager: '$', collections: '⌛', sales: '✉' };
 const usd = (n: number) => formatMoney(n, 'USD', 'en-US');
 
+/**
+ * How the Revenue Manager would sit next to Landlord's five AI employees (as listed on their site).
+ * "Built" is only what this demo really does; "With Landlord" is a proposal.
+ */
+const TEAM: { theirs: string; built: string; together: string }[] = [
+  { theirs: 'Sales & Customer Support', built: 'Every increase comes with its reason in plain English, and new-customer prices are suggested for each size every week.', together: 'When a tenant calls about their increase, Support can give the real reason. Quotes to new customers use the prices the owner just approved.' },
+  { theirs: 'Debt Collector', built: 'By default, tenants who are behind on rent get no increase. Another system can flag a tenant as behind by signed webhook, and they are left out for 90 days.', together: 'The Debt Collector tells the Revenue Manager who is behind, so no one gets a rent rise while being chased for rent.' },
+  { theirs: 'Google Ads Manager', built: 'Unit mix shows which sizes sit empty longest and which lose the most enquiries.', together: 'Ad budget goes to the sizes that are actually empty, and stops for sizes that are full.' },
+  { theirs: 'AEO & SEO Marketer', built: 'Owner-approved new-customer prices for every size, changed at most 3% a week.', together: 'Prices shown online stay current and consistent with what the facility actually charges.' },
+  { theirs: 'Professional Data Analyst', built: 'Every plan holds back a random group, so what pricing really earned is measured after 90 and 180 days.', together: 'The Data Analyst can answer "what did our rent increases earn?" with a proven number, not an estimate.' },
+];
+
 const FAQ: [string, string][] = [
-  ['Will it change rents without asking me?', 'Not unless you choose that. New accounts start in shadow mode, where nothing reaches tenants. After that, every plan waits for your approval. There is an optional automatic mode for low- and medium-risk increases inside your limits; you have to switch it on and type a confirmation, high-risk tenants always wait for you, and everything is logged.'],
-  ['Can it go over my limits?', 'No. Your largest increase (as a percentage and an amount), your street rate, the minimum time since move-in and since the last increase are hard limits. Your own edits go through the same checks.'],
-  ['What about notice periods?', 'You confirm the notice period for each site, and nothing is sent until you have. New rents start on the tenant’s billing date after the full notice period, never backdated. You are responsible for checking local legal requirements; we don’t give legal advice.'],
-  ['What about tenants who might leave?', 'Each increase gets a move-out risk estimate from tenure, payment history and the size of the rise. Riskier tenants get smaller increases or none, depending on your settings, and increases can avoid the months when your move-outs usually peak.'],
-  ['Is my data shared with other operators?', 'No. Your rents, occupancy and results are used only for your own prices. We never pool data across businesses or train shared pricing models on it. Tenant names and contact details are never sent to the AI.'],
-  ['How do you prove it works?', 'Each plan randomly holds back a share of tenants who would otherwise get an increase. After 90 and 180 days we compare what both groups paid, counting anyone who moved out as paying nothing. If the difference isn’t clear, we say so.'],
+  [`Is this part of ${PITCH.company}?`, `No. It is an independent proposal built by ${PITCH.builtBy} to show how a pricing employee could join ${PITCH.company}'s team. It is not affiliated with or endorsed by ${PITCH.company}, and every business, tenant and number in it is made up.`],
+  ['Will it change rents without asking?', 'Not unless the owner chooses that. New accounts start in shadow mode, where nothing reaches tenants. After that, every plan waits for approval. There is an optional automatic mode for low- and medium-risk increases inside the owner’s limits; it has to be switched on with a typed confirmation, high-risk tenants always wait, and everything is logged.'],
+  ['Can it go over the owner’s limits?', 'No. The largest increase (as a percentage and an amount), the street rate, and the minimum time since move-in and since the last increase are hard limits. The owner’s own edits go through the same checks.'],
+  ['What about notice periods?', 'The owner confirms the notice period for each site, and nothing is sent until they have. New rents start on the tenant’s billing date after the full notice period, never backdated. Rules differ by state, so the owner supplies the required wording; it gives no legal advice.'],
+  ['What about tenants who might leave?', 'Each increase gets a move-out risk estimate from tenure, payment history and the size of the rise. Riskier tenants get smaller increases or none, and increases can avoid the months when move-outs usually peak.'],
+  ['Does the AI decide the prices?', 'No. Every number comes from fixed pricing rules the owner controls. The AI understands messages and writes explanations, and every figure it writes is checked against the real numbers. Tenant names and contact details are never sent to the AI.'],
+  ['How does it prove it works?', 'Each plan randomly holds back a share of tenants who would otherwise get an increase. After 90 and 180 days it compares what both groups paid, counting anyone who moved out as paying nothing. If the difference isn’t clear, it says so.'],
 ];
 
 export default function Home() {
   const r = sampleResult();
-  const employees: DemoEmployee[] = EMPLOYEES.map(e => ({ id: e.id, name: e.defaultName, role: e.role, tagline: e.tagline, active: e.status === 'active', icon: ICON[e.id] ?? '•' }));
+  const employees: DemoEmployee[] = [{ id: REVENUE_MANAGER.id, name: REVENUE_MANAGER.defaultName, role: REVENUE_MANAGER.role, tagline: REVENUE_MANAGER.tagline, active: true, icon: '$' }];
   return (
     <div className="bg-stone-50 text-stone-900">
       <header className="mx-auto flex max-w-6xl items-center justify-between px-5 py-4">
-        <span className="text-lg font-semibold tracking-tight">{PRODUCT.name}</span>
+        <span className="text-lg font-semibold tracking-tight">{PRODUCT.name}<span className="font-normal text-stone-500"> · built by {PITCH.builtBy}</span></span>
         <nav aria-label="Main" className="flex items-center gap-4 text-sm">
+          <a href="#team" className="hidden text-stone-700 hover:text-stone-900 sm:inline">With {PITCH.company}&apos;s team</a>
           <a href="#how" className="hidden text-stone-700 hover:text-stone-900 sm:inline">How it works</a>
           <a href="#faq" className="hidden text-stone-700 hover:text-stone-900 sm:inline">FAQ</a>
           <Link href="/sign-in" className="text-stone-700 hover:text-stone-900">Sign in</Link>
@@ -51,32 +65,47 @@ export default function Home() {
 
       <main>
         <section className="mx-auto max-w-6xl px-5 pt-12 pb-16 sm:pt-20">
-          <p className="text-sm font-medium text-teal-800">An AI employee for self-storage operators</p>
-          <h1 className="mt-3 max-w-3xl text-4xl font-semibold tracking-tight sm:text-5xl">Your rents, priced like the big operators price theirs, with proof it&apos;s working.</h1>
-          <p className="mt-5 max-w-2xl text-lg text-stone-700">{PRODUCT.name}&apos;s {PRODUCT.aiRole} finds tenants paying well below what new customers pay, messages you a plan with what it will earn and what it risks, and only acts when you reply yes.</p>
+          <p className="text-sm font-medium text-teal-800">A proposal for {PITCH.company}: a 6th AI employee</p>
+          <h1 className="mt-3 max-w-3xl text-4xl font-semibold tracking-tight sm:text-5xl">Meet the Revenue Manager: the AI employee that gets your rents right.</h1>
+          <p className="mt-5 max-w-2xl text-lg text-stone-700">{PITCH.company}&apos;s AI employees already cover sales, overdue rent, ads, search and data. This one covers pricing. It finds tenants paying well below what new customers pay, messages the owner a plan with what it will earn and what it risks, and only acts on a yes.</p>
           <div className="mt-8 flex flex-wrap items-center gap-3">
-            <Link href="/rent-check" className="rounded-xl bg-teal-700 px-5 py-3 font-medium text-white shadow-sm hover:bg-teal-800">Check your rents free: see what you&apos;re leaving on the table in 60 seconds</Link>
-            {/* TODO: real booking link */}
-            <a href="mailto:TODO-demo@example.invalid" className="rounded-xl border border-stone-300 bg-white px-5 py-3 font-medium hover:bg-stone-100">Book a demo</a>
+            <a href="#demo" className="rounded-xl bg-teal-700 px-5 py-3 font-medium text-white shadow-sm hover:bg-teal-800">See it work</a>
+            <Link href="/rent-check" className="rounded-xl border border-stone-300 bg-white px-5 py-3 font-medium hover:bg-stone-100">Try the free rent check</Link>
           </div>
-          <p className="mt-3 text-sm text-stone-500">The rent check runs in your browser. Your file is never uploaded.</p>
+          <p className="mt-3 text-sm text-stone-500">Everything here runs on made-up data. The rent check runs in your browser and never uploads the file.</p>
         </section>
 
-        <section aria-labelledby="employees" className="border-y border-stone-200 bg-white/60 py-16">
+        <section id="demo" aria-labelledby="demo-h" className="border-y border-stone-200 bg-white/60 py-16">
           <div className="mx-auto max-w-6xl px-5">
-            <h2 id="employees" className="text-3xl font-semibold tracking-tight">Meet your AI employees</h2>
-            <p className="mt-2 max-w-2xl text-stone-700">They work like a capable member of staff: they do the legwork, tell you what they found, and wait for your OK. This is an example conversation with a made-up business.</p>
+            <h2 id="demo-h" className="text-3xl font-semibold tracking-tight">See it work</h2>
+            <p className="mt-2 max-w-2xl text-stone-700">Like a capable member of staff, it does the legwork, says what it found, and waits for the owner&apos;s OK. An example conversation with a made-up business:</p>
             <div className="mt-8"><EmployeeDemo employees={employees} scripts={SCRIPTS} /></div>
           </div>
         </section>
 
-        <section id="how" aria-labelledby="how-h" className="mx-auto max-w-6xl px-5 py-16">
+        <section id="team" aria-labelledby="team-h" className="mx-auto max-w-6xl px-5 py-16">
+          <h2 id="team-h" className="text-3xl font-semibold tracking-tight">Built to work alongside {PITCH.company}&apos;s five</h2>
+          <p className="mt-2 max-w-3xl text-stone-700">Pricing touches every other job at a storage facility. &ldquo;Built&rdquo; is what this demo does today. &ldquo;With {PITCH.company}&rdquo; is how it could hand work to each existing AI employee.</p>
+          <ul className="mt-8 grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+            {TEAM.map(t => (
+              <li key={t.theirs} className="rounded-2xl border border-stone-200 bg-white p-5">
+                <h3 className="font-semibold">{t.theirs}</h3>
+                <p className="mt-3 text-xs font-medium tracking-wide text-teal-800 uppercase">Built</p>
+                <p className="mt-1 text-sm text-stone-700">{t.built}</p>
+                <p className="mt-3 text-xs font-medium tracking-wide text-stone-500 uppercase">With {PITCH.company} (proposed)</p>
+                <p className="mt-1 text-sm text-stone-700">{t.together}</p>
+              </li>
+            ))}
+          </ul>
+        </section>
+
+        <section id="how" aria-labelledby="how-h" className="mx-auto max-w-6xl px-5 pb-16">
           <h2 id="how-h" className="text-3xl font-semibold tracking-tight">How it works</h2>
           <ol className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            {[['Finds', 'Every week it compares each tenant’s rent with what new customers pay for the same size, within your limits.'],
-              ['Messages you', 'A short plan in the app (WhatsApp and email once connected): how many increases, what they should earn after likely move-outs, and the risk.'],
-              ['You reply to approve', '“Approve all”, “skip 214”, “cap at 7%”. Every change needs your yes. Reply STOP any time.'],
-              ['Proves it', 'A random group is held back, so after 90 days you see what the increases really earned, not a guess.']].map(([h, p], i) => (
+            {[['Finds', 'Every week it compares each tenant’s rent with what new customers pay for the same size, within the owner’s limits.'],
+              ['Messages the owner', 'A short plan in chat (WhatsApp and email once a provider is connected): how many increases, what they should earn after likely move-outs, and the risk.'],
+              ['Waits for a yes', '“Approve all”, “skip 214”, “cap at 7%”. Every change needs a yes from the owner.'],
+              ['Proves it', 'A random group is held back, so after 90 days the owner sees what the increases really earned, not a guess.']].map(([h, p], i) => (
               <li key={h} className="rounded-2xl border border-stone-200 bg-white p-5"><span className="text-sm font-medium text-teal-800">{i + 1}</span><h3 className="mt-1 text-lg font-semibold">{h}</h3><p className="mt-1 text-sm text-stone-700">{p}</p></li>
             ))}
           </ol>
@@ -84,8 +113,8 @@ export default function Home() {
 
         <section aria-labelledby="whatif" className="mx-auto grid max-w-6xl items-center gap-8 px-5 py-12 lg:grid-cols-2">
           <div>
-            <h2 id="whatif" className="text-2xl font-semibold tracking-tight">Try a limit before you set it</h2>
-            <p className="mt-2 text-stone-700">Ask “what if I cap at 7%?” in chat, or use the what-if panel. It prices every tenant again with the new limit and shows the difference in money and expected move-outs. Nothing changes unless you choose to use it.</p>
+            <h2 id="whatif" className="text-2xl font-semibold tracking-tight">Try a limit before setting it</h2>
+            <p className="mt-2 text-stone-700">Ask “what if I cap at 7%?” in chat, or use the what-if panel. It prices every tenant again with the new limit and shows the difference in money and expected move-outs. Nothing changes unless the owner chooses to use it.</p>
           </div>
           <figure className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm">
             <figcaption className="text-xs text-stone-500">Example with made-up data</figcaption>
@@ -100,17 +129,17 @@ export default function Home() {
         <section aria-labelledby="lift" className="bg-teal-900 py-16 text-teal-50">
           <div className="mx-auto max-w-6xl px-5">
             <h2 id="lift" className="text-2xl font-semibold tracking-tight text-white">Proven lift, not a promise</h2>
-            <p className="mt-2 max-w-3xl">Most pricing tools tell you what they expect to earn. {PRODUCT.name} also holds back a random share of tenants and compares what both groups actually paid after 90 and 180 days, counting move-outs. If the difference isn&apos;t clear yet, it says “no clear result”, not a made-up number.</p>
-            <p className="mt-4 text-sm text-teal-200">TODO: real stat once customers have 90-day results.</p>
+            <p className="mt-2 max-w-3xl">Most pricing tools say what they expect to earn. The Revenue Manager also holds back a random share of tenants and compares what both groups actually paid after 90 and 180 days, counting move-outs. If the difference isn&apos;t clear yet, it says “no clear result”, not a made-up number.</p>
+            <p className="mt-4 text-sm text-teal-200">This is a demo, so there are no customer results yet. The measurement itself is built and tested.</p>
           </div>
         </section>
 
         <section aria-labelledby="control" className="mx-auto max-w-6xl px-5 py-16">
-          <h2 id="control" className="text-2xl font-semibold tracking-tight">You stay in control</h2>
+          <h2 id="control" className="text-2xl font-semibold tracking-tight">The owner stays in control</h2>
           <ul className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            {[['Shadow mode first', 'Start by watching what it would do. Nothing reaches tenants until you switch modes.'],
-              ['Your approval', 'Plans wait for your yes, by chat or in the dashboard. Approvals expire if you don’t answer.'],
-              ['Hard limits', 'Largest increase, street rate, time since move-in and last increase. Nothing goes over them, your own edits included.'],
+            {[['Shadow mode first', 'Start by watching what it would do. Nothing reaches tenants until the owner switches modes.'],
+              ['Approval', 'Plans wait for a yes, by chat or in the dashboard. Approvals expire if nobody answers.'],
+              ['Hard limits', 'Largest increase, street rate, time since move-in and last increase. Nothing goes over them, the owner’s own edits included.'],
               ['Undo', '“Undo 214” cancels before a notice, sends a correction after one, or restores the old rent. Everything is logged.']].map(([h, p]) => (
               <li key={h} className="rounded-2xl border border-stone-200 bg-white p-5"><h3 className="font-semibold">{h}</h3><p className="mt-1 text-sm text-stone-700">{p}</p></li>))}
           </ul>
@@ -118,17 +147,17 @@ export default function Home() {
 
         <section aria-labelledby="data" className="mx-auto max-w-6xl px-5 pb-16">
           <div className="rounded-2xl border border-stone-200 bg-white p-6">
-            <h2 id="data" className="text-2xl font-semibold tracking-tight">Your data stays yours</h2>
-            <p className="mt-2 max-w-3xl text-stone-700">Your rents, occupancy and results set your prices and nobody else&apos;s. We never pool data across operators or train shared pricing models on it. Tenant names and contact details never go to the AI, and you can export or erase a tenant&apos;s data on request.</p>
+            <h2 id="data" className="text-2xl font-semibold tracking-tight">Each operator&apos;s data stays theirs</h2>
+            <p className="mt-2 max-w-3xl text-stone-700">An operator&apos;s rents, occupancy and results set their prices and nobody else&apos;s. Data is never pooled across operators, and each business is sealed off at the database level. Tenant names and contact details never go to the AI, and an operator can export or erase a tenant&apos;s data on request.</p>
           </div>
         </section>
 
         <section aria-labelledby="check" className="border-y border-stone-200 bg-white py-16">
           <div className="mx-auto grid max-w-6xl gap-8 px-5 lg:grid-cols-2">
             <div>
-              <h2 id="check" className="text-2xl font-semibold tracking-tight">See your own number in a minute</h2>
-              <p className="mt-2 text-stone-700">Upload a rent roll (CSV or Excel). The free check uses the same pricing engine with balanced limits and tells you what you could add, what the full gap is, and which units matter most. It runs entirely in your browser.</p>
-              <Link href="/rent-check" className="mt-5 inline-block rounded-xl bg-teal-700 px-5 py-3 font-medium text-white hover:bg-teal-800">Check your rents free</Link>
+              <h2 id="check" className="text-2xl font-semibold tracking-tight">A free rent check that brings in leads</h2>
+              <p className="mt-2 text-stone-700">An operator uploads a rent roll (CSV or Excel) and sees what they could add, the full gap to their street rates, and which units matter most. It uses the same pricing engine and runs entirely in the browser.</p>
+              <Link href="/rent-check" className="mt-5 inline-block rounded-xl bg-teal-700 px-5 py-3 font-medium text-white hover:bg-teal-800">Try the free rent check</Link>
             </div>
             <figure className="rounded-2xl border border-stone-200 bg-stone-50 p-5">
               <figcaption className="text-xs text-stone-500">Sample result, calculated from the check&apos;s built-in example rent roll ({r.rows} units, made up)</figcaption>
@@ -142,9 +171,9 @@ export default function Home() {
         <section aria-labelledby="more" className="mx-auto max-w-6xl px-5 py-16">
           <h2 id="more" className="sr-only">More of what it does</h2>
           <div className="grid gap-4 md:grid-cols-3">
-            {[['Works with your team', 'When a high-risk tenant gets a notice, it can tell your CRM or another AI employee so someone calls them. Other systems can tell it when a tenant falls behind or asks to leave. Signed webhooks, documented events.'],
-              ['Seasonal timing', 'It learns which months your move-outs peak at each site and starts increases after them, or waits for a better month, and tells you why.'],
-              ['Notices that keep tenants', 'Letters always show the rents, the date and how to contact you. Optionally they add true facts you approve about your facility, and it tests plain against value-framed letters to see which keeps more tenants.']].map(([h, p]) => (
+            {[['Talks like a colleague', 'Owners chat in plain language: “why unit 214?”, “skip 214”, “pause”. Anything that changes something asks for a yes first.'],
+              ['Seasonal timing', 'It learns which months move-outs peak at each site and starts increases after them, or waits for a better month, and says why.'],
+              ['Notices that keep tenants', 'Letters always show the rents, the date and how to get in touch. Optionally they add true facts the owner approves, and it tests plain against value-framed letters to see which keeps more tenants.']].map(([h, p]) => (
               <div key={h} className="rounded-2xl border border-stone-200 bg-white p-5"><h3 className="font-semibold">{h}</h3><p className="mt-1 text-sm text-stone-700">{p}</p></div>))}
           </div>
         </section>
@@ -164,8 +193,8 @@ export default function Home() {
 
       <footer className="border-t border-stone-200 py-8 text-sm text-stone-500">
         <div className="mx-auto flex max-w-6xl flex-wrap justify-between gap-4 px-5">
-          <span>© {new Date().getFullYear()} {PRODUCT.name}</span>
-          <span>TODO: company details, privacy policy and terms links</span>
+          <span>{PRODUCT.name} · built by {PITCH.builtBy} as a proposal for {PITCH.company}</span>
+          <span>Not affiliated with or endorsed by {PITCH.company}. All data shown is made up.</span>
         </div>
       </footer>
     </div>

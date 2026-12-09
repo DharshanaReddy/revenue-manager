@@ -1,5 +1,8 @@
 /** The one place the product and AI names live. */
-export const PRODUCT = { name: 'Stowly', aiName: 'Robin', aiRole: 'Revenue Manager' } as const;
+export const PRODUCT = { name: 'Revenue Manager', aiName: 'Robin', aiRole: 'Revenue Manager' } as const;
+
+/** Who built this and who it is a proposal for. Landlord's name is used only to say so; it is not affiliated. */
+export const PITCH = { builtBy: 'Dharshana', company: 'Landlord', companyUrl: 'https://uselandlord.com' } as const;
 
 /**
  * WhatsApp message templates for messages the product starts outside the 24-hour window.
