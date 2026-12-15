@@ -13,8 +13,9 @@ export default async function Report() {
   const fva = r.forecastVsActual;
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h1 className="text-2xl font-semibold">Weekly report</h1>
+      <div className="flex flex-wrap items-end justify-between gap-2 border-b border-stone-300 pb-5"><div>
+        <p className="label-caps text-teal-700">Results</p>
+        <h1 className="mt-1 text-3xl font-semibold tracking-tight">Weekly report</h1></div>
         <p className="text-sm text-stone-500">{r.period} · {date(r.from)} to {date(r.to)}</p>
       </div>
       <Card title="Next steps">

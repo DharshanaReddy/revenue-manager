@@ -11,7 +11,10 @@ export default async function Results() {
   const money = (n: number) => formatMoney(n, d.org.currency, d.org.locale);
   return (
     <div className="space-y-6">
-      <h1 className="text-2xl font-semibold">Results</h1>
+      <header className="border-b border-stone-300 pb-5">
+        <p className="label-caps text-teal-700">Results</p>
+        <h1 className="mt-1 text-3xl font-semibold tracking-tight">Results</h1>
+      </header>
       {([['After 90 days', d.a90], ['After 180 days', d.a180]] as const).map(([title, a]) => (
         <Card key={title} title={title}>
           {a.status === 'not_enough_data' ? (

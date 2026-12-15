@@ -21,13 +21,14 @@ export default async function Competitors() {
   const canEdit = d.role !== 'viewer';
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-semibold">Competitor prices</h1>
+      <header className="border-b border-stone-300 pb-5">
+        <p className="label-caps text-teal-700">Pricing</p>
+        <h1 className="mt-1 text-3xl font-semibold tracking-tight">Competitor prices</h1>
         <p className="mt-1 max-w-3xl text-stone-600">
           Prices you or your team found, each matched to one of your sizes. They nudge new-customer price suggestions by a step when yours is more than {STREET_CONFIG.competitorGapPct}% away, inside your usual limits.
           A rent increase above the cheapest one is flagged on the approvals page but never changed. Prices older than {STREET_CONFIG.competitorMaxAgeDays} days are ignored. Nothing is collected automatically, and your prices are never used for anyone else.
         </p>
-      </div>
+      </header>
       {canEdit && (
         <div className="grid gap-6 lg:grid-cols-[2fr_1fr]">
           <Card title="Add a price">{d.sizes.length ? <AddPrice sizes={d.sizes.map(x => ({ id: x.t.id, label: `${x.t.label} at ${x.site.name}` }))} today={d.today} /> : <p className="text-stone-600">Import your units first.</p>}</Card>

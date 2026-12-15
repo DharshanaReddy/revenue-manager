@@ -23,7 +23,10 @@ export default async function Tasks() {
   const money = (n: number) => formatMoney(n, d.org.currency, d.org.locale);
   return (
     <div className="space-y-6">
-      <h1 className="text-2xl font-semibold">Tasks</h1>
+      <header className="border-b border-stone-300 pb-5">
+        <p className="label-caps text-teal-700">Work</p>
+        <h1 className="mt-1 text-3xl font-semibold tracking-tight">Tasks</h1>
+      </header>
       <Card>
         {d.tasks.length === 0 ? <p className="text-stone-600">Nothing to do by hand right now.</p> : (
           <ul className="divide-y divide-stone-100">{d.tasks.map(({ t, r, u }) => (

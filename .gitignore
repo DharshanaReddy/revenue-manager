@@ -12,3 +12,4 @@ packages/db/.generated/
 test-results/
 playwright-report/
 demo-video/
+screens/

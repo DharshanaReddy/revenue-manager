@@ -3,7 +3,7 @@ import { formatMoney, type SkipReason } from '@stowly/core';
 import { s } from '@stowly/db';
 import { loadPlan } from '@stowly/conversation';
 import { competitorFlags, loadSettings } from '@stowly/workflows';
-import { Badge, Card, Stat } from '@/components/ui.tsx';
+import { Badge, Card, PageHeader, Stat } from '@/components/ui.tsx';
 import { SKIP_LABELS } from '@/lib/labels.ts';
 import { asMember } from '@/lib/session.ts';
 import { InboxTable, type Row } from './inbox-table.tsx';
@@ -39,14 +39,12 @@ export default async function Inbox({ searchParams }: { searchParams: Search }) 
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h1 className="text-2xl font-semibold">Approvals</h1>
-        {run && <p className="text-sm text-stone-500">Plan made {new Intl.DateTimeFormat(plan.locale, { dateStyle: 'medium', timeStyle: 'short' }).format(run.createdAt)} · expires {new Intl.DateTimeFormat(plan.locale, { dateStyle: 'medium' }).format(run.expiresAt)}</p>}
-      </div>
+      <PageHeader eyebrow="This week's plan" title="Approvals"
+        meta={run && <span className="font-mono text-xs">Plan made {new Intl.DateTimeFormat(plan.locale, { dateStyle: 'medium', timeStyle: 'short' }).format(run.createdAt)} · expires {new Intl.DateTimeFormat(plan.locale, { dateStyle: 'medium' }).format(run.expiresAt)}</span>} />
       {!run || !fc ? <Card><p className="text-stone-600">There&apos;s no plan yet. Once your rent roll is uploaded, a plan is made every week.</p></Card> : (
         <>
           <Card>
-            <div className="grid grid-cols-2 gap-4 sm:grid-cols-5">
+            <div className="grid grid-cols-2 gap-x-6 gap-y-5 sm:grid-cols-5 sm:divide-x sm:divide-stone-200 [&>*]:sm:pl-6 [&>*:first-child]:sm:pl-0">
               <Stat label="Increases" value={String(plan.items.length)} note={run.mode === 'shadow' ? 'shadow mode' : undefined} />
               <Stat label="Extra per month" value={`+${money(fc.extraMonthly.expected)}`} note="after expected move-outs" />
               <Stat label="Likely range" value={`${money(fc.extraMonthly.p10)}–${money(fc.extraMonthly.p90)}`} note={fc.calibrated ? 'from your results' : 'default assumptions'} />
@@ -55,19 +53,19 @@ export default async function Inbox({ searchParams }: { searchParams: Search }) 
             </div>
             {skips.length > 0 && (
               <details className="mt-4 text-sm">
-                <summary className="cursor-pointer text-stone-600">{skips.reduce((a, [, n]) => a + n, 0)} tenants left out, by reason</summary>
-                <ul className="mt-2 grid gap-1 sm:grid-cols-2">{skips.map(([l, n]) => <li key={l} className="flex justify-between gap-4 rounded bg-stone-50 px-2 py-1"><span>{l}</span><span className="tabular-nums">{n}</span></li>)}</ul>
+                <summary className="cursor-pointer border-t border-stone-200 pt-4 text-stone-600 hover:text-stone-900">{skips.reduce((a, [, n]) => a + n, 0)} tenants left out, by reason</summary>
+                <ul className="mt-2 grid gap-1 sm:grid-cols-2">{skips.map(([l, n]) => <li key={l} className="flex justify-between gap-4 border-b border-dashed border-stone-200 py-1"><span>{l}</span><span className="tabular-nums">{n}</span></li>)}</ul>
               </details>
             )}
           </Card>
 
-          <form className="flex flex-wrap items-end gap-3 text-sm" role="search">
+          <form className="flex flex-wrap items-end gap-3 rounded-lg border border-stone-200 bg-white p-3 text-sm" role="search">
             <Select name="site" label="Site" value={f.site} options={sites} />
             <Select name="type" label="Unit type" value={f.type} options={types} />
             <Select name="risk" label="Move-out risk" value={f.risk} options={['low', 'medium', 'high']} />
             <Select name="size" label="Increase size" value={f.size} options={['small', 'medium', 'large']} labels={{ small: 'Under 5%', medium: '5–8%', large: '8% or more' }} />
             <Select name="sort" label="Sort by" value={f.sort} options={['delta', 'unit', 'risk']} labels={{ delta: 'Biggest increase', unit: 'Unit number', risk: 'Highest risk' }} all={false} />
-            <button className="rounded-lg border border-stone-300 bg-white px-3 py-1.5 hover:bg-stone-50">Apply filters</button>
+            <button className="h-9 rounded-md border border-stone-900 bg-stone-900 px-3 font-semibold text-white hover:bg-stone-800">Apply filters</button>
             {(f.site || f.type || f.risk || f.size) && <a href="/inbox" className="py-1.5 text-teal-700 underline">Clear</a>}
           </form>
 
@@ -83,8 +81,8 @@ export default async function Inbox({ searchParams }: { searchParams: Search }) 
 function Select({ name, label, value, options, labels = {}, all = true }: { name: string; label: string; value: string; options: string[]; labels?: Record<string, string>; all?: boolean }) {
   return (
     <label className="flex flex-col gap-1">
-      <span className="text-xs text-stone-500">{label}</span>
-      <select name={name} defaultValue={value} className="rounded-lg border border-stone-300 bg-white px-2 py-1.5">
+      <span className="label-caps text-stone-500">{label}</span>
+      <select name={name} defaultValue={value} className="h-9 rounded-md border border-stone-300 bg-white px-2 hover:border-stone-500">
         {all && <option value="">All</option>}
         {options.map(o => <option key={o} value={o}>{labels[o] ?? o}</option>)}
       </select>

@@ -50,7 +50,10 @@ export default async function SettingsPage() {
   const money = (n: number | null) => (n === null ? '' : (n / 10 ** exp).toFixed(exp));
   return (
     <div className="space-y-6">
-      <h1 className="text-2xl font-semibold">Settings</h1>
+      <header className="border-b border-stone-300 pb-5">
+        <p className="label-caps text-teal-700">Setup</p>
+        <h1 className="mt-1 text-3xl font-semibold tracking-tight">Settings</h1>
+      </header>
       <Card title="How I work">
         <ModeForm mode={d.st.mode} isOwner={isOwner} />
         <div className="mt-4 border-t border-stone-100 pt-4"><PauseForm paused={d.org.paused} canManage={canManage} /></div>

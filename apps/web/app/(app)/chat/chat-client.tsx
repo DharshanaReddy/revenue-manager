@@ -72,18 +72,21 @@ export function ChatClient({ name, role, business, initial }: { name: string; ro
 
   const press = (payload: string) => void send(payload);
   return (
-    <div className="mx-auto flex h-[calc(100dvh-7rem)] max-w-2xl flex-col overflow-hidden rounded-2xl border border-stone-200 bg-stone-50">
+    <div className="mx-auto flex h-[calc(100dvh-8rem)] max-w-3xl flex-col overflow-hidden rounded-lg border border-stone-300 bg-stone-50 shadow-sm">
       <ChatHeader name={name} role={role} business={business} />
       <div className="flex-1 space-y-3 overflow-y-auto px-4 py-4" aria-live="polite">
         {thread.length === 0 && !live && (
-          <p className="mx-auto max-w-sm pt-8 text-center text-sm text-stone-500">Ask me about your rents, or reply to a plan. Try one of the suggestions below.</p>
+          <div className="mx-auto max-w-sm pt-10 text-center">
+            <p className="label-caps text-stone-500">New conversation</p>
+            <p className="mt-2 text-sm text-stone-600">Ask about your rents, or reply to a plan. Try one of the suggestions below.</p>
+          </div>
         )}
         {thread.map(m => (
           <div key={m.id}>
             <MessageBubble from={m.role}>
               {m.role === 'owner' ? <p className="whitespace-pre-line">{textOf(m.parts)}</p> : <Parts parts={m.parts as ChatPart[]} locked={m.locked || !!live} onPress={press} />}
             </MessageBubble>
-            {CHANNEL[m.channel] && <p className={`mt-0.5 text-[11px] text-stone-400 ${m.role === 'owner' ? 'text-right' : ''}`}>{CHANNEL[m.channel]}</p>}
+            {CHANNEL[m.channel] && <p className={`mt-1 font-mono text-[10px] tracking-wide text-stone-400 uppercase ${m.role === 'owner' ? 'text-right' : ''}`}>{CHANNEL[m.channel]}</p>}
           </div>
         ))}
         {live && (
@@ -108,13 +111,13 @@ export function ChatClient({ name, role, business, initial }: { name: string; ro
       </div>
       <div className="border-t border-stone-200 bg-white p-3">
         <div className="mb-2 flex gap-2 overflow-x-auto">
-          {SUGGESTIONS.map(s => <button key={s} type="button" disabled={busy} onClick={() => void send(s)} className="rounded-full border border-stone-300 px-3 py-1 text-xs whitespace-nowrap text-stone-700 hover:bg-stone-50 disabled:opacity-50">{s}</button>)}
+          {SUGGESTIONS.map(s => <button key={s} type="button" disabled={busy} onClick={() => void send(s)} className="rounded-sm border border-stone-300 bg-stone-50 px-2.5 py-1 font-mono text-[11px] whitespace-nowrap text-stone-700 hover:border-stone-900 hover:text-stone-900 disabled:opacity-50">{s}</button>)}
         </div>
         <form onSubmit={e => { e.preventDefault(); void send(draft); }} className="flex gap-2">
           <label htmlFor="msg" className="sr-only">Message {name}</label>
           <input id="msg" value={draft} onChange={e => setDraft(e.target.value)} maxLength={2000} autoComplete="off" placeholder={`Message ${name}…`}
-            className="flex-1 rounded-full border border-stone-300 px-4 py-2 text-[15px] focus:border-teal-700 focus:ring-2 focus:ring-teal-700/20 focus:outline-none" />
-          <button disabled={busy || !draft.trim()} className="rounded-full bg-teal-700 px-4 py-2 text-sm font-medium text-white hover:bg-teal-800 disabled:opacity-50">Send</button>
+            className="h-11 flex-1 rounded-md border border-stone-300 bg-white px-4 text-[15px] placeholder:text-stone-400 focus:border-stone-900 focus:outline-none" />
+          <button disabled={busy || !draft.trim()} className="h-11 rounded-md bg-teal-700 px-5 text-sm font-semibold text-white shadow-[inset_0_-2px_0_rgb(0_0_0/0.18)] hover:bg-teal-800 disabled:opacity-50">Send</button>
         </form>
       </div>
     </div>

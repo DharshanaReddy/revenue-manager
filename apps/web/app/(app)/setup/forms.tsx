@@ -37,7 +37,7 @@ export function NoticePeriod({ siteId, days }: { siteId: string; days: number | 
     <form action={act} className="flex flex-wrap items-end gap-3 text-sm">
       <input type="hidden" name="siteId" value={siteId} />
       <Field label="Notice period (days)" name="days" type="number" min={1} max={365} required defaultValue={days ?? undefined} />
-      <label className="flex max-w-md items-start gap-2 pb-2"><input type="checkbox" name="ack" required className="mt-1" />I have checked the notice rules that apply at this site. Stowly doesn&apos;t give legal advice.</label>
+      <label className="flex max-w-md items-start gap-2 pb-2"><input type="checkbox" name="ack" required className="mt-1" />I have checked the notice rules that apply at this site. This tool doesn&apos;t give legal advice.</label>
       <Button variant="secondary" disabled={busy}>Confirm</Button>
       <Msg r={r} />
     </form>

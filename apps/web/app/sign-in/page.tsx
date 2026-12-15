@@ -2,6 +2,7 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { PRODUCT } from '@stowly/config';
+import { Mark } from '@/components/mark.tsx';
 import { Button, ErrorText, Field } from '@/components/ui.tsx';
 
 async function post(path: string, body: unknown): Promise<{ ok: boolean; data: Record<string, unknown> }> {
@@ -32,10 +33,12 @@ export default function SignIn() {
   }
 
   return (
-    <main className="mx-auto mt-16 max-w-sm px-6">
-      <h1 className="text-2xl font-semibold">Sign in to {PRODUCT.name}</h1>
+    <main className="mx-auto mt-20 max-w-sm px-6">
+      <Mark className="size-9" />
+      <h1 className="mt-5 text-2xl font-semibold">Sign in to {PRODUCT.name}</h1>
+      <p className="mt-1 text-sm text-stone-500">Password, then the code from your authenticator app.</p>
       {/* onSubmit, not action: React clears a form after an action, which would wipe the email after a typo. */}
-      <form onSubmit={e => { e.preventDefault(); void submit(new FormData(e.currentTarget)); }} className="mt-6 flex flex-col gap-4">
+      <form onSubmit={e => { e.preventDefault(); void submit(new FormData(e.currentTarget)); }} className="mt-6 flex flex-col gap-4 rounded-lg border border-stone-200 bg-white p-5 shadow-sm">
         {step === 'password' ? (
           <>
             <Field label="Email" name="email" type="email" autoComplete="email" required />

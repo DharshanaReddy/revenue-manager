@@ -24,7 +24,10 @@ export default async function History() {
   const who = (id: string | null) => (!id ? '—' : id === 'system' ? 'Automatic' : d.people.get(id) ? `${d.people.get(id)![0]!.toUpperCase()}${d.people.get(id)!.slice(1)}` : 'Former member');
   return (
     <div className="space-y-6">
-      <h1 className="text-2xl font-semibold">History</h1>
+      <header className="border-b border-stone-300 pb-5">
+        <p className="label-caps text-teal-700">Results</p>
+        <h1 className="mt-1 text-3xl font-semibold tracking-tight">History</h1>
+      </header>
       <Card title="Plans">
         {d.runs.length === 0 ? <p className="text-stone-600">No plans yet.</p> : (
           <div className="overflow-x-auto"><table className="w-full text-sm [&_td]:px-2 [&_th]:px-2 [&_th]:whitespace-nowrap">

@@ -39,13 +39,14 @@ export default async function Setup() {
   ];
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-semibold">Getting started</h1>
+      <header className="border-b border-stone-300 pb-5">
+        <p className="label-caps text-teal-700">Setup</p>
+        <h1 className="mt-1 text-3xl font-semibold tracking-tight">Getting started</h1>
         <p className="mt-1 max-w-3xl text-stone-600">
           Until these are done you stay in shadow mode: I make plans you can look at, but nothing reaches tenants and no rents change.
           {d.mode !== 'shadow' && ' You have already left shadow mode; changes here still apply.'}
         </p>
-      </div>
+      </header>
 
       <Card title="Checklist">
         <ol className="space-y-1 text-sm">
@@ -89,7 +90,7 @@ export default async function Setup() {
       </Card>
 
       <Card title="Tenant letter wording">
-        <p className="mb-3 text-sm text-stone-600">One set per state. Rents, dates and your contact details are always added by me and can&apos;t be removed. Write only what your adviser has approved: Stowly doesn&apos;t provide legal wording.</p>
+        <p className="mb-3 text-sm text-stone-600">One set per state. Rents, dates and your contact details are always added by me and can&apos;t be removed. Write only what your adviser has approved: This tool doesn&apos;t provide legal wording.</p>
         {!jurisdictions.length && <p className="text-sm text-stone-600">Add a site first.</p>}
         {jurisdictions.map(j => (
           <div key={j} className="space-y-4">

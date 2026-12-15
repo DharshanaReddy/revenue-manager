@@ -12,10 +12,11 @@ export default async function UnitMix() {
   const money = (n: number) => formatMoney(n, d.org.currency, d.org.locale);
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-semibold">Unit mix</h1>
+      <header className="border-b border-stone-300 pb-5">
+        <p className="label-caps text-teal-700">Pricing</p>
+        <h1 className="mt-1 text-3xl font-semibold tracking-tight">Unit mix</h1>
         <p className="mt-1 text-stone-600">How each size is doing, and ideas for changing the mix. These are suggestions only: nothing is ever changed for you.</p>
-      </div>
+      </header>
       {d.mix.map(site => (
         <Card key={site.siteId} title={site.site}>
           <div className="overflow-x-auto"><table className="w-full text-sm [&_td]:px-2 [&_th]:px-2">

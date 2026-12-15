@@ -40,13 +40,14 @@ export default async function Collections() {
   };
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-semibold">Collections</h1>
+      <header className="border-b border-stone-300 pb-5">
+        <p className="label-caps text-teal-700">Work</p>
+        <h1 className="mt-1 text-3xl font-semibold tracking-tight">Collections</h1>
         <p className="mt-1 max-w-3xl text-stone-600">
           Polite payment reminders by email for tenants who are behind, using the balances in your own system. Every reminder waits for your approval and is checked again just before it goes; anyone who has paid is skipped.
           It never adds fees, locks a unit, or mentions lien or auction steps. You are responsible for following the rules where your sites are.
         </p>
-      </div>
+      </header>
 
       {d.st.collections_enabled && (
         <Card title={d.waiting.length ? `${d.waiting.length} reminder${d.waiting.length === 1 ? '' : 's'} waiting for you` : 'Nothing waiting'} actions={canDecide && d.waiting.length > 1 ? <div className="flex gap-2"><Decide ids={d.waiting.map(x => x.r.id)} send label={`Send all ${d.waiting.length}`} /><Decide ids={d.waiting.map(x => x.r.id)} send={false} label="Skip all" /></div> : undefined}>

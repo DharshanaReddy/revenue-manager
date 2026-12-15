@@ -24,10 +24,11 @@ export default async function StreetRates() {
   const canDecide = d.role !== 'viewer', isOwner = d.role === 'owner';
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-semibold">New-customer prices</h1>
+      <header className="border-b border-stone-300 pb-5">
+        <p className="label-caps text-teal-700">Pricing</p>
+        <h1 className="mt-1 text-3xl font-semibold tracking-tight">New-customer prices</h1>
         <p className="mt-1 text-stone-600">Suggested street rates per size, within your limits and at most {d.st.street_max_week_pct}% a week. Every change waits for your approval. Tenants already renting are not affected.</p>
-      </div>
+      </header>
       {!d.st.street_pricing_enabled ? (
         <Card><p className="mb-3 text-stone-700">Suggestions are off. Switching on sets limits of ±15% around each size&apos;s current price, which you can change below.</p>{isOwner ? <Enable /> : <p className="text-sm text-stone-500">Only an owner can switch this on.</p>}</Card>
       ) : (
