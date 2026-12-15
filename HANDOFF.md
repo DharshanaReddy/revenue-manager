@@ -1,7 +1,7 @@
 # Revenue Manager (working name Stowly): hand-off
 
 The final summary of the build (7 Dec 2026). Phases 1, 1B, the marketing site, Phase 2 and Phase 3 are complete and approved.
-Saved at `C:\Users\DELL\OneDrive\Desktop\Stowly` (synced by OneDrive) and in the private GitHub repository `DharshanaReddy/stowly` (work on branch `phase-1`). Nothing is deployed.
+Saved at `C:\Users\DELL\OneDrive\Desktop\Stowly` (synced by OneDrive) and in the public GitHub repository `DharshanaReddy/revenue-manager` (renamed from `stowly` on 15 Dec 2026; `main` and `phase-1` match). Nothing is deployed.
 
 - Decisions and their reasons: [PLAN.md](PLAN.md). D1–D50 are numbered; Phase 3 choices were made with the safest option and are listed in section 10.
 - Operating it: [RUNBOOK.md](RUNBOOK.md). Partner events: [docs/events.md](docs/events.md).
