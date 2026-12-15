@@ -2,6 +2,10 @@
 
 **Built by Dharshana** as a proposal for [Landlord](https://uselandlord.com), whose AI employees already cover sales and support, debt collection, Google Ads, AEO/SEO and data analysis. This one covers **pricing**. It is an independent project, not affiliated with or endorsed by Landlord, and every business, tenant and number in it is made up.
 
+**▶ Watch the 100-second demo:** https://youtu.be/vGOXAOdESuI
+
+[![Revenue Manager demo video](https://i.ytimg.com/vi/vGOXAOdESuI/hqdefault.jpg)](https://youtu.be/vGOXAOdESuI)
+
 **What it does.** Every week the Revenue Manager (named Robin in the demo) reads the operator's rent roll, finds tenants paying well below what new customers pay, and messages the owner a plan: how many increases, what they should earn after likely move-outs, and the risk. Nothing happens until the owner replies yes. A random held-back group then proves what the increases really earned after 90 and 180 days.
 
 **How it fits next to the other five** (built today / proposed hand-off):
